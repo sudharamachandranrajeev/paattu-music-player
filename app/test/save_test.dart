@@ -29,7 +29,7 @@ void main() {
     final file = File('${dir.path}/library.json');
     await writeJsonGently(file, data);
     expect(file.readAsStringSync(), jsonEncode(data));
-    expect(dir.listSync().map((e) => e.path.split('/').last), ['library.json']);
+    expect(dir.listSync().map((e) => e.path.split(Platform.pathSeparator).last), ['library.json']);
   });
 
   test('a change while it writes neither throws nor leaves bad JSON', () async {
