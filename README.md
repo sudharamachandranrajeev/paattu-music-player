@@ -129,7 +129,7 @@ Prefer no installer? Download `…-windows-x64-portable.zip`, unzip it anywhere 
 2. Double-click it, or run `./Paattu-*.AppImage`. It brings its own player and uses your desktop's
    GTK 3.
 
-The `…-linux-x64.tar.gz` also works, but needs mpv's library (libmpv.so.2) installed. The
+The `…-linux-x64.tar.gz` also works, but needs mpv's library (libmpv.so.2) and libsecret installed. The
 [Linux and Omarchy guide](docs/omarchy.md#download-notes-for-the-linux-app) lists the package names.
 
 </details>

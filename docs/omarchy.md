@@ -45,7 +45,8 @@ Super+Space → Paattu. Elsewhere, use the command: `paattu search mazha`,
 
 * **Linux** – the AppImage brings its own mpv and uses your desktop's GTK 3 (`chmod +x` it and run
   it). The tarball (`…-linux-x64.tar.gz`) also needs mpv's library, libmpv.so.2 (`mpv` on Arch,
-  `libmpv2` on Debian 12+ / Ubuntu 24.04+, `mpv-libs` on Fedora; on older systems use the AppImage).
+  `libmpv2` on Debian 12+ / Ubuntu 24.04+, `mpv-libs` on Fedora; on older systems use the AppImage) and libsecret (`libsecret` on Arch and
+  Fedora, `libsecret-1-0` on Debian / Ubuntu), which most desktops already have.
 
 ## How it works (Linux / Omarchy)
 
