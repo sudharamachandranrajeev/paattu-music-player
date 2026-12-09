@@ -101,11 +101,7 @@ packages:
     dependency: "direct main"
     description:
       path: core
-<<<<<<< Updated upstream
-      ref: HEAD
-=======
       ref: "73d163ec1d5e02488133471cd563e80b48c6ba41"
->>>>>>> Stashed changes
       resolved-ref: "73d163ec1d5e02488133471cd563e80b48c6ba41"
       url: "https://github.com/sudharamachandranrajeev/brahma-life-suite.git"
     source: git

@@ -73,10 +73,7 @@ dependencies:
     git:
       url: https://github.com/sudharamachandranrajeev/brahma-life-suite.git
       path: core
-<<<<<<< Updated upstream
-=======
       ref: 73d163ec1d5e02488133471cd563e80b48c6ba41
->>>>>>> Stashed changes
   drift: ^2.35.2
   flutter_riverpod: ^3.4.3
 
