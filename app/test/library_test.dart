@@ -106,6 +106,48 @@ void main() {
     expect(library.getMix('Sushin')['sources'], isEmpty);
   });
 
+  test('a removed YouTube playlist can be brought back onto its profile', () {
+    library.upsertUser({
+      'id': 'UCowner',
+      'name': 'Think Music',
+      'playlists': [
+        {'id': 'PLone', 'title': 'Hits'},
+      ],
+    }, 'Tamil');
+    library.removePlaylist('PLone');
+    expect(asStrings(library.user('UCowner')!['playlists']), isEmpty);
+    expect(library.removedPlaylistsOf('UCowner').single.key, 'PLone');
+    // Syncing the profile doesn't bring it back...
+    library.upsertUser({'id': 'UCowner', 'playlists': [{'id': 'PLone', 'title': 'Hits'}]}, '');
+    expect(library.playlist('PLone'), isNull);
+    // ...until it's no longer marked removed (Bring back, or its link added again).
+    library.unremovePlaylists(ids: ['PLone']);
+    library.setPlaylistTracks({'id': 'PLone', 'title': 'Hits', 'channel': 'Think Music', 'tracks': []});
+    library.linkToOwner('PLone', 'UCowner');
+    expect(library.removedPlaylistsOf('UCowner'), isEmpty);
+    expect(asStrings(library.user('UCowner')!['playlists']), ['PLone']);
+    expect(library.playlist('PLone')!['owner'], 'UCowner');
+  });
+
+  test('songs removed from a YouTube playlist come back on the next load once forgotten', () {
+    Json details() => {
+          'id': 'PLtwo',
+          'title': 'Hits',
+          'channel': 'Think Music',
+          'tracks': [
+            {'id': 'aaaaaaaaaaa', 'title': 'One'},
+            {'id': 'bbbbbbbbbbb', 'title': 'Two'},
+          ],
+        };
+    library.setPlaylistTracks(details());
+    library.removeTracks('PLtwo', ['bbbbbbbbbbb']);
+    library.setPlaylistTracks(details());
+    expect(asStrings(library.playlist('PLtwo')!['tracks']), ['aaaaaaaaaaa']);
+    expect(library.unremoveTracks('PLtwo'), 1);
+    library.setPlaylistTracks(details());
+    expect(asStrings(library.playlist('PLtwo')!['tracks']), ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+  });
+
   test('saves and loads', () async {
     library.toggleFavourite(song);
     await library.save();

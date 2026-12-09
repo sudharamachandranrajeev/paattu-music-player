@@ -56,6 +56,10 @@ class History extends ChangeNotifier {
   Json data = _empty();
   Timer? _saveTimer;
 
+  /// Told of each play and each song taken out of the radio on this device,
+  /// with the song (Brahma sync sends them to your other devices).
+  void Function(Json entry, Json song, {required bool removed})? onRecorded;
+
   static Json _empty() => {
     'version': 1,
     'plays': <dynamic>[],
@@ -117,16 +121,19 @@ class History extends ChangeNotifier {
     final id = trackId(track);
     if (id.isEmpty || heard < 1) return;
     final list = asList(data['plays']);
-    list.add(<String, dynamic>{
+    final play = <String, dynamic>{
       'id': id,
       'at': epochSeconds(at ?? DateTime.now()),
       'heard': heard,
       if ((length ?? toInt(track['duration']) ?? 0) > 0) 'length': length ?? toInt(track['duration']),
-    });
+    };
+    list.add(play);
     if (list.length > historyLimit) list.removeRange(0, list.length - historyLimit);
-    _tracks[id] = storedTrack(track);
+    final song = storedTrack(track);
+    _tracks[id] = song;
     _prune();
     _changed();
+    onRecorded?.call(play, song, removed: false);
   }
 
   /// [track], which the radio queued, taken out of Up next before it played.
@@ -135,11 +142,13 @@ class History extends ChangeNotifier {
     if (id.isEmpty) return;
     final list = asList(data['removed']);
     final song = storedTrack(track);
-    list.add(<String, dynamic>{'id': id, 'at': epochSeconds(at ?? DateTime.now()), 'song': song});
+    final entry = <String, dynamic>{'id': id, 'at': epochSeconds(at ?? DateTime.now()), 'song': song};
+    list.add(entry);
     if (list.length > removedLimit) list.removeRange(0, list.length - removedLimit);
     _tracks[id] = song;
     _prune();
     _changed();
+    onRecorded?.call(entry, song, removed: true);
   }
 
   /// Forget the songs with [feature] (a singer, composer or film, as features
@@ -215,6 +224,40 @@ class History extends ChangeNotifier {
   Future<void> flush() async {
     if (_saveTimer?.isActive ?? false) await save();
   }
+}
+
+/// Add (play, song) pairs another device made to history [data], in time
+/// order, each once (a play is its song and second). Returns the ones added,
+/// oldest first. ListenBrainz and Brahma sync both bring plays in this way.
+List<(Json, Json)> mergePlays(Json data, List<(Json, Json)> found) =>
+    _mergeInto(data, 'plays', found, historyLimit, (play, song) => play);
+
+/// The same for songs another device took out of the radio: (entry, song),
+/// entry as in history's "removed" ({id, at}, its song kept beside it).
+List<(Json, Json)> mergeRemoved(Json data, List<(Json, Json)> found) =>
+    _mergeInto(data, 'removed', found, removedLimit, (entry, song) => {...entry, 'song': storedTrack(song)});
+
+List<(Json, Json)> _mergeInto(
+    Json data, String key, List<(Json, Json)> found, int limit, Json Function(Json entry, Json song) stored) {
+  if (data[key] is! List) data[key] = <dynamic>[];
+  if (data['tracks'] is! Map) data['tracks'] = <String, dynamic>{};
+  final list = asList(data[key]);
+  final tracks = asJson(data['tracks']);
+  final have = {for (final p in list.whereType<Map>()) '${p['id']}@${p['at']}'};
+  final added = <(Json, Json)>[];
+  for (final (entry, song) in [...found]..sort((a, b) => (toInt(a.$1['at']) ?? 0).compareTo(toInt(b.$1['at']) ?? 0))) {
+    final when = toInt(entry['at']) ?? 0;
+    if (!have.add('${entry['id']}@${entry['at']}')) continue;
+    var at = list.length;
+    while (at > 0 && list[at - 1] is Map && (toInt((list[at - 1] as Map)['at']) ?? 0) > when) {
+      at--;
+    }
+    list.insert(at, stored(entry, song));
+    tracks[asString(entry['id'])] = storedTrack(song);
+    added.add((entry, song));
+  }
+  if (list.length > limit) list.removeRange(0, list.length - limit);
+  return added;
 }
 
 /// How much each song was liked lately: every counted play within [days],

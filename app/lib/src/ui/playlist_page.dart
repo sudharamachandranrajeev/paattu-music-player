@@ -51,6 +51,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
               ListTile(leading: const Icon(Icons.refresh), title: const Text('Refresh from YouTube'), onTap: () => Navigator.pop(sheet, 'refresh')),
               ListTile(leading: const Icon(Icons.translate), title: const Text('Language'), onTap: () => Navigator.pop(sheet, 'language')),
               ListTile(leading: const Icon(Icons.open_in_new), title: const Text('Open on YouTube'), onTap: () => Navigator.pop(sheet, 'open')),
+              if (asList(p['removedTracks']).isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.restore),
+                  title: Text('Bring back removed songs (${asList(p['removedTracks']).length})'),
+                  onTap: () => Navigator.pop(sheet, 'restore'),
+                ),
             ],
             ListTile(
               leading: const Icon(Icons.queue_music),
@@ -96,12 +102,18 @@ class _PlaylistPageState extends State<PlaylistPage> {
         app.library.changed();
       case 'open':
         fire(launchUrl(Uri.parse('https://www.youtube.com/playlist?list=$id'), mode: LaunchMode.externalApplication));
+      case 'restore':
+        await attempt(app, () async {
+          final count = await app.restoreSongs(id);
+          app.toast('Brought back ${plural(count, 'removed song')}');
+        }, failure: "Couldn't bring them back");
       case 'queue':
         app.player.enqueue(app.library.playlistTracks(id));
       case 'remove':
         final ok = await confirm(context,
             title: own ? 'Delete ${p['title']}?' : 'Remove ${p['title']}?',
-            body: own ? 'The playlist and its list of songs go.' : "Syncing its profile won't bring it back.");
+            body: own ? 'The playlist and its list of songs go.' : "Syncing its profile won't bring it back. To get it back, add its link again, or use "
+                "Bring back removed playlists in its profile's menu.");
         if (!ok || !mounted) return;
         app.library.removePlaylist(id);
         app.library.changed();

@@ -388,8 +388,9 @@ class Settings extends ChangeNotifier {
   bool get batteryAsked => _data['batteryAsked'] == true;
   set batteryAsked(bool asked) => _set('batteryAsked', asked);
 
-  /// When the app last looked for a newer version, and what it found, so it
-  /// doesn't ask GitHub on every start and can say "up to date" at once.
+  /// When the app last looked for a newer version as it started (UTC
+  /// nowStamp), and what it found, so it asks GitHub at most every
+  /// updateCheckEvery (main.dart) and can say "up to date" at once.
   String get updateChecked => asString(_data['updateChecked']);
   set updateChecked(String stamp) => _set('updateChecked', stamp);
 
@@ -423,6 +424,11 @@ class Settings extends ChangeNotifier {
     _data['listenBrainzUser'] = account?.user;
     _set('listenBrainzToken', account?.token);
   }
+
+  /// Brahma sync is on for this device (brahma/sync.dart): its encrypted
+  /// database is opened at start. The account itself is in the keychain.
+  bool get brahmaSync => _data['brahmaSync'] == true;
+  set brahmaSync(bool on) => _set('brahmaSync', on);
 
   /// What was searched lately, newest first.
   List<String> get recentSearches => asStrings(_data['recentSearches']);

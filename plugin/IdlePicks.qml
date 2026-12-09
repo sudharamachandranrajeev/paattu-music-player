@@ -13,6 +13,8 @@ Column {
   property bool compact: false
   property date now: new Date()
   readonly property var greet: Model.greeting(now, store.languages)
+  // config.json's desktop.showQuickPicks: false leaves only "Open Paattu".
+  readonly property bool showPicks: store.desktop.showQuickPicks !== false
 
   signal playMix(string mixId, string title)
   signal openApp()
@@ -47,7 +49,7 @@ Column {
     spacing: 8 * root.s
 
     Repeater {
-      model: root.store.hasLibrary ? root.store.mixes : []
+      model: root.store.hasLibrary && root.showPicks ? root.store.mixes : []
 
       Chip {
         required property var modelData

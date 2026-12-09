@@ -53,7 +53,6 @@ Future<SearchResults> search(String query, {List<String> sites = searchSites, in
 //   title, subtitle, art, and count (songs, when known), year, language
 
 /// What a search can look for, and the sites that have each.
-const resultKinds = ['song', 'album', 'artist', 'playlist'];
 const kindSites = {
   'song': ['jiosaavn', 'youtube', 'soundcloud'],
   'album': ['jiosaavn', 'soundcloud'],

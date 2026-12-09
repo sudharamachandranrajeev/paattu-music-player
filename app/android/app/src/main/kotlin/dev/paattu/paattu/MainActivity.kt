@@ -65,7 +65,6 @@ class MainActivity : AudioServiceActivity() {
                         }
                         result.success(null)
                     }
-                    "notificationsAllowed" -> result.success(notificationsAllowed())
                     "askNotifications" -> {
                         if (!notificationsAllowed()) {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)

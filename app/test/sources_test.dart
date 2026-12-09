@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paattu/src/links.dart';
 import 'package:paattu/src/sources/jiosaavn.dart';
 import 'package:paattu/src/sources/sources.dart';
+import 'package:paattu/src/sources/youtube.dart' show playlistPage;
 
 const saavnMalare = {
   'id': 'JWg0ED0Q', 'title': 'Malare', 'subtitle': 'Vijay Yesudas - Premam', 'type': 'song', //
@@ -121,5 +122,105 @@ void main() {
     expect(t['title'], 'Malare');
     expect(t['codec'], 'flac');
     expect(t['site'], 'archive.org');
+  });
+
+  test("a YouTube playlist page's lockups, title, owner and next page", () {
+    Map<String, dynamic> lockup(String id, String title, String length, {String views = '1.2M views'}) => {
+          'lockupViewModel': {
+            'contentId': id,
+            'contentType': 'LOCKUP_CONTENT_TYPE_VIDEO',
+            'contentImage': {
+              'thumbnailViewModel': {
+                'overlays': [
+                  {
+                    'thumbnailBottomOverlayViewModel': {
+                      'badges': [
+                        {'thumbnailBadgeViewModel': {'text': length}},
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            'metadata': {
+              'lockupMetadataViewModel': {
+                'title': {'content': title},
+                'metadata': {
+                  'contentMetadataViewModel': {
+                    'metadataRows': [
+                      {
+                        'metadataParts': [
+                          {'text': {'content': 'Think Music India'}},
+                        ],
+                      },
+                      {
+                        'metadataParts': [
+                          {'text': {'content': views}},
+                          {'text': {'content': '7 hours ago'}},
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        };
+    final page = playlistPage({
+      'metadata': {'playlistMetadataRenderer': {'title': 'Uploads from Think Music India'}},
+      'header': {
+        'playlistHeaderRenderer': {
+          'ownerText': {
+            'runs': [
+              {'text': 'Think Music India'},
+            ],
+          },
+        },
+      },
+      'contents': {
+        'twoColumnBrowseResultsRenderer': {
+          'tabs': [
+            {
+              'tabRenderer': {
+                'content': {
+                  'items': [
+                    lockup('GqZ2gD--i68', 'Malligai Mottu', '7:20'),
+                    lockup('GqZ2gD--i69', 'A live one', 'LIVE'),
+                    lockup('GqZ2gD--i70', '[Private video]', '1:00'),
+                    {
+                      'continuationItemViewModel': {
+                        'continuationCommand': {
+                          'innertubeCommand': {
+                            'continuationCommand': {'token': 'NEXT'},
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(page.title, 'Uploads from Think Music India');
+    expect(page.owner, 'Think Music India');
+    expect(page.next, 'NEXT');
+    expect(page.tracks, [
+      {'id': 'GqZ2gD--i68', 'title': 'Malligai Mottu', 'channel': 'Think Music India', 'duration': 440, 'views': 1200000},
+    ]);
+    // A later page: its videos come under onResponseReceivedActions.
+    final more = playlistPage({
+      'onResponseReceivedActions': [
+        {
+          'appendContinuationItemsAction': {
+            'continuationItems': [lockup('GqZ2gD--i71', 'Next song', '1:02:03')],
+          },
+        },
+      ],
+    });
+    expect(more.tracks.single['duration'], 3723);
+    expect(more.next, isNull);
   });
 }

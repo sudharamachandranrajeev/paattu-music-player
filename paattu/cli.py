@@ -1053,9 +1053,18 @@ def cmd_sleep(args, out):
     if value is not None and value not in ("end", "off") and not re.fullmatch(r"\+?[0-9]+", value):
         raise ValueError("sleep takes minutes (30), more minutes (+5), end or off")
     with engine.Engine(autostart=False) as e:
-        if value is not None:
-            e.send(["script-message", "paattu-sleep", value])
         sleep = e.get("user-data/paattu/sleep") or {}
+        if value is not None:
+            before = sleep
+            e.send(["script-message", "paattu-sleep", value])
+            # The engine's script handles the message after the send returns:
+            # wait (briefly) for it, so what's printed is the new timer.
+            deadline = time.monotonic() + 1.5
+            while True:
+                sleep = e.get("user-data/paattu/sleep") or {}
+                if sleep != before or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
     out.data({"sleep": sleep}, _sleep_text(sleep))
 
 
@@ -2059,7 +2068,15 @@ def cmd_open(args, out):
         raise EngineError("the Paattu window is part of the Omarchy shell; elsewhere use the Paattu desktop app "
                           "or the commands (paattu --help)")
     payload = json.dumps({"view": args.view or "home"})
-    subprocess.run(["omarchy-shell", "shell", "summon", PLUGIN_ID, payload], capture_output=True)
+    try:
+        done = subprocess.run(["omarchy-shell", "shell", "summon", PLUGIN_ID, payload],
+                              capture_output=True, text=True, timeout=15)
+    except subprocess.TimeoutExpired:
+        raise EngineError("the Omarchy shell didn't answer; is it running?") from None
+    if done.returncode != 0:
+        why = (done.stderr or done.stdout or "").strip().splitlines()
+        raise EngineError("couldn't open the Paattu window%s. Is the Omarchy shell running with the Paattu plugin?"
+                          % (": " + why[-1] if why else ""))
     out.done()
 
 

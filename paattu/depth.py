@@ -459,11 +459,9 @@ def _run(model, cover, folder, name):
 
     small = picture.resize((MASK_SIDE, MASK_SIDE), Image.BICUBIC)
     shape = (1, 3, MASK_SIDE, MASK_SIDE)
-    pixels = np.asarray(small, dtype=np.float32)
-    pixels = pixels / max(1.0, float(pixels.max()))
-    pixels = (pixels - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
+    pixels = np.asarray(model_input(small.tobytes()), dtype=np.float32).reshape(shape)
     session = onnxruntime.InferenceSession(str(model), providers=["CPUExecutionProvider"])
-    guess = session.run(None, {session.get_inputs()[0].name: pixels.transpose(2, 0, 1).reshape(shape)})[0]
+    guess = session.run(None, {session.get_inputs()[0].name: pixels})[0]
     found = clean_mask(guess.reshape(-1).astype(float).tolist(), MASK_SIDE)
 
     rgb = picture.resize((DEPTH_SIDE, DEPTH_SIDE), Image.BOX).tobytes()

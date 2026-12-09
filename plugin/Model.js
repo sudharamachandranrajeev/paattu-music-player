@@ -18,7 +18,6 @@ var GLYPH_USER = "\u{F0803}"        // md-account_music
 var GLYPH_USER_ADD = "\u{F0014}"    // md-account_plus
 var GLYPH_HOME = "\u{F02DC}"        // md-home
 var GLYPH_QUEUE = "\u{F0CB9}"       // md-playlist_play
-var GLYPH_SETTINGS = "\u{F0493}"    // md-cog
 var GLYPH_SEARCH = "\u{F0349}"      // md-magnify
 var GLYPH_VOLUME = "\u{F057E}"      // md-volume_high
 var GLYPH_VOLUME_LOW = "\u{F057F}"  // md-volume_medium
@@ -468,12 +467,6 @@ var KINDS = [
   { kind: "artist", title: "Artists", glyph: GLYPH_USER },
   { kind: "playlist", title: "Playlists", glyph: GLYPH_PLAYLIST }
 ]
-var KIND_SITES = {
-  song: ["jiosaavn", "youtube", "soundcloud"],
-  album: ["jiosaavn", "soundcloud"],
-  artist: ["jiosaavn", "youtube", "soundcloud"],
-  playlist: ["jiosaavn", "youtube", "soundcloud"]
-}
 // after: the "next" cursors of the page before, or null for the first page.
 function browseSearchArgs(query, kind, after) {
   return ["browse", "search", "--kind", kind].concat(after ? ["--after", JSON.stringify(after)] : [])

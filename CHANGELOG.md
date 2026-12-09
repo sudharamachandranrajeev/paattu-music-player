@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0 — Your plays follow you, and channels show their songs again
+
+Which file: the same as before (Android, TV, Windows, Linux). On Omarchy,
+`paattu update`, then `omarchy restart shell`.
+
+- **Brahma sync.** Settings › Sync between devices › Sync with your Brahma
+  account carries the songs you play to your other devices, encrypted on
+  the device first. Their plays join this one's history, so made-for-you
+  playlists and the radio follow you. Off until you turn it on.
+- **Channels, playlists and charts load again.** YouTube changed its
+  playlist pages and Paattu found no songs in any YouTube playlist:
+  channel pages, playlists from search, followed playlists, pasted links
+  and the YouTube charts. Paattu reads the new pages, a channel's
+  playlists show even when its songs don't, and SoundCloud users show
+  their albums and playlists.
+- **Bring back what you removed.** A profile's menu has Bring back removed
+  playlists, a playlist's menu Bring back removed songs, and a removed
+  playlist added again by its link is back on its profile's page.
+- **Updates are looked for about once a day**, not on every start.
+- **Omarchy:** `desktop.showQuickPicks false` hides the widget's mix
+  buttons; `paattu open` says when the window couldn't open; `paattu
+  sleep` prints the new timer.
+- Unused code taken out.
+
 ## 1.0.4 — The Omarchy window fits its tile
 
 Linux only: the Android, TV and Windows apps are unchanged and stay on

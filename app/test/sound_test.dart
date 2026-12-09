@@ -95,8 +95,6 @@ void main() {
     s = s.savedAs(' Car ');
     expect(s.preset, 'Car');
     expect(s.saved['Car'], s.bands);
-    expect(s.findPreset('car'), 'Car');
-    expect(s.findPreset('Bass Boost'), 'bass');
     expect(() => s.savedAs('rock'), throwsArgumentError);
     expect(s.withBands(builtInPresets[1].bands).preset, 'melody');
     s = s.withoutPreset('Car');

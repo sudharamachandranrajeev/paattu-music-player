@@ -689,6 +689,7 @@ paattu config set desktop.position top-right
 paattu config set desktop.workspace 1
 paattu config set desktop.scale 1.2
 paattu config set desktop.opacity 0.8
+paattu config set desktop.showQuickPicks false  # no mix buttons on the idle desktop widget
 paattu config set videoBackground false # no video behind Now Playing
 paattu config set nowPlayingStyle record  # cover | video | full | record
 paattu config set videoBlur 50          # 0 (sharp) to 100

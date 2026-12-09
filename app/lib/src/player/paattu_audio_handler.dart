@@ -245,7 +245,6 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   final messages = StreamController<String>.broadcast();
 
   int get index => _index;
-  bool get shuffleOn => _shuffle;
   AudioServiceRepeatMode get repeat => _repeat;
   Duration get position => _player.position;
   double get speed => _player.speed;

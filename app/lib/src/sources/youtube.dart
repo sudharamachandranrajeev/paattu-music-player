@@ -131,11 +131,69 @@ Future<Json> youtubeVideo(String id) async {
   return track;
 }
 
-/// A public playlist and its videos, in the shape Library.setPlaylistTracks takes.
+final _browseApi = Uri.parse('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false');
+const _webClient = {'clientName': 'WEB', 'clientVersion': '2.20251201.01.00', 'hl': 'en', 'gl': 'US'};
+
+/// A public playlist and its videos, in the shape Library.setPlaylistTracks
+/// takes. Read from YouTube's own browse call: since late 2026 YouTube lists
+/// a playlist's videos as "lockups", which youtube_explode doesn't read (it
+/// finds none), so its own way is only the fallback.
 Future<Json> playlistDetails(String id) async {
-  final playlist = await yt.playlists.get(id);
   // Uploads lists of big labels run to thousands; the first 200 are plenty.
   final limit = id.startsWith('UU') ? 200 : 1000;
+  Json? found;
+  Object? failure;
+  try {
+    found = await _browsePlaylist(id, limit);
+  } catch (error) {
+    failure = error;
+  }
+  if (found == null || asList(found['tracks']).isEmpty) {
+    try {
+      final older = await _explodePlaylist(id, limit);
+      if (asList(older['tracks']).isNotEmpty || found == null) found = older;
+    } catch (_) {
+      if (found == null) throw failure ?? SourceException("couldn't read that YouTube playlist");
+    }
+  }
+  return found;
+}
+
+Future<Json> _browsePlaylist(String id, int limit) async {
+  var page = playlistPage(await postJson(_browseApi, {
+    'context': const {'client': _webClient},
+    'browseId': 'VL$id',
+  }, headers: _cookies));
+  final title = page.title, owner = page.owner;
+  final tracks = <Json>[];
+  final seen = <String>{};
+  for (var pages = 0;; pages++) {
+    for (final t in page.tracks) {
+      if (seen.add(asString(t['id']))) tracks.add(t);
+    }
+    if (tracks.length >= limit || page.next == null || pages >= 20) break;
+    try {
+      page = playlistPage(await postJson(_browseApi, {
+        'context': const {'client': _webClient},
+        'continuation': page.next,
+      }, headers: _cookies));
+    } catch (_) {
+      break; // what came so far is still worth having
+    }
+  }
+  final kept = tracks.take(limit).toList();
+  return {
+    'id': id,
+    'title': title,
+    'channel': owner,
+    'channelId': '',
+    'thumbnail': kept.isEmpty ? '' : 'https://i.ytimg.com/vi/${kept.first['id']}/hqdefault.jpg',
+    'tracks': kept,
+  };
+}
+
+Future<Json> _explodePlaylist(String id, int limit) async {
+  final playlist = await yt.playlists.get(id);
   final tracks = <Json>[];
   await for (final video in yt.playlists.getVideos(id).take(limit + 20)) {
     if (_unavailable.contains(video.title.toLowerCase()) || video.isLive) continue;
@@ -157,6 +215,125 @@ Future<Json> playlistDetails(String id) async {
     'tracks': tracks,
   };
 }
+
+int? _clock(String text) {
+  final t = text.trim();
+  if (!RegExp(r'^\d{1,2}(?::\d\d){1,2}$').hasMatch(t)) return null;
+  return t.split(':').fold<int>(0, (total, part) => total * 60 + int.parse(part));
+}
+
+String _textOf(Object? node) {
+  final n = asJson(node);
+  if (asString(n['simpleText']).isNotEmpty) return asString(n['simpleText']);
+  if (asString(n['content']).isNotEmpty) return asString(n['content']);
+  return asList(n['runs']).map((r) => asString(asJson(r)['text'])).join();
+}
+
+/// One page of a playlist's browse response: its videos (rows as in
+/// playlistDetails), its title and owner (on the first page) and the token
+/// for the next page. Reads both the lockups YouTube sends now and the older
+/// playlistVideoRenderer rows.
+({List<Json> tracks, String title, String owner, String? next}) playlistPage(Object? response) {
+  final tracks = <Json>[];
+  String? next;
+  void add(String id, String title, String channel, int? seconds, int? views) {
+    if (!isVideoId(id) || title.isEmpty || _unavailable.contains(title.toLowerCase())) return;
+    tracks.add({'id': id, 'title': title, 'channel': channel, 'duration': seconds, 'views': views});
+  }
+
+  void walk(Object? node) {
+    if (node is List) {
+      for (final item in node) {
+        walk(item);
+      }
+      return;
+    }
+    if (node is! Map) return;
+    final lockup = asJson(node['lockupViewModel']);
+    if (lockup.isNotEmpty) {
+      if (asString(lockup['contentType']) == 'LOCKUP_CONTENT_TYPE_VIDEO') {
+        final meta = asJson(asJson(lockup['metadata'])['lockupMetadataViewModel']);
+        final rows = asList(asJson(asJson(meta['metadata'])['contentMetadataViewModel'])['metadataRows']);
+        final parts = [
+          for (final row in rows) [for (final p in asList(asJson(row)['metadataParts'])) _textOf(asJson(p)['text'])],
+        ];
+        int? seconds;
+        String? live;
+        void badges(Object? n) {
+          if (n is List) {
+            for (final x in n) {
+              badges(x);
+            }
+          } else if (n is Map) {
+            final badge = asJson(n['thumbnailBadgeViewModel']);
+            if (badge.isNotEmpty) {
+              final text = asString(badge['text']);
+              seconds ??= _clock(text);
+              if (text.toUpperCase() == 'LIVE') live = text;
+            }
+            for (final v in n.values) {
+              badges(v);
+            }
+          }
+        }
+
+        badges(lockup['contentImage']);
+        if (live == null) {
+          add(
+            asString(lockup['contentId']),
+            _textOf(meta['title']),
+            parts.isNotEmpty && parts.first.isNotEmpty ? parts.first.first : '',
+            seconds,
+            parts.length > 1 ? parts[1].map(_viewCount).whereType<int>().firstOrNull : null,
+          );
+        }
+      }
+      return;
+    }
+    final row = asJson(node['playlistVideoRenderer']);
+    if (row.isNotEmpty) {
+      add(asString(row['videoId']), _textOf(row['title']), _textOf(row['shortBylineText']),
+          toInt(row['lengthSeconds']) ?? _clock(_textOf(row['lengthText'])), null);
+      return;
+    }
+    for (final key in ['continuationItemViewModel', 'continuationItemRenderer']) {
+      final c = asJson(node[key]);
+      if (c.isEmpty) continue;
+      String? token;
+      void find(Object? n) {
+        if (token != null) return;
+        if (n is Map) {
+          final t = asString(asJson(n['continuationCommand'])['token']);
+          if (t.isNotEmpty) {
+            token = t;
+            return;
+          }
+          n.values.forEach(find);
+        } else if (n is List) {
+          n.forEach(find);
+        }
+      }
+
+      find(c);
+      if (token != null) next = token;
+      return;
+    }
+    for (final value in node.values) {
+      walk(value);
+    }
+  }
+
+  walk(asJson(response)['contents']);
+  walk(asJson(response)['onResponseReceivedActions']);
+  final data = asJson(response);
+  final header = asJson(asJson(data['header'])['playlistHeaderRenderer']);
+  var title = asString(asJson(asJson(data['metadata'])['playlistMetadataRenderer'])['title']);
+  if (title.isEmpty) title = _textOf(header['title']);
+  final owner = _textOf(header['ownerText']);
+  return (tracks: tracks, title: title, owner: owner, next: next);
+}
+
+int? _viewCount(String text) => text.toLowerCase().contains('view') ? _count(text) : null;
 
 // ---------------------------------------------------------------- profiles
 

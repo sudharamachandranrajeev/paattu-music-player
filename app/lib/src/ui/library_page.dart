@@ -299,6 +299,15 @@ class _ProfilePageState extends State<ProfilePage> {
                 onSelected: (choice) async {
                   if (choice == 'open') {
                     fire(launchUrl(Uri.parse(asString(user['url'])), mode: LaunchMode.externalApplication));
+                  } else if (choice == 'restore') {
+                    setState(() => _syncing = true);
+                    await attempt(app, () async {
+                      final back = await app.restorePlaylists(widget.userId);
+                      app.toast(back.isEmpty
+                          ? 'Those playlists are gone from YouTube'
+                          : 'Brought back ${back.length == 1 ? back.single : plural(back.length, 'playlist')}');
+                    }, failure: "Couldn't bring them back");
+                    if (mounted) setState(() => _syncing = false);
                   } else if (choice == 'unfollow') {
                     final ok = await confirm(context,
                         title: 'Unfollow ${user['name']}?', body: 'Playlists you saved from it stay.', action: 'Unfollow');
@@ -308,9 +317,14 @@ class _ProfilePageState extends State<ProfilePage> {
                     Navigator.pop(context);
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'open', child: Text('Open on YouTube')),
-                  PopupMenuItem(value: 'unfollow', child: Text('Unfollow')),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'open', child: Text('Open on YouTube')),
+                  if (library.removedPlaylistsOf(widget.userId).isNotEmpty && !_syncing)
+                    PopupMenuItem(
+                      value: 'restore',
+                      child: Text('Bring back removed playlists (${library.removedPlaylistsOf(widget.userId).length})'),
+                    ),
+                  const PopupMenuItem(value: 'unfollow', child: Text('Unfollow')),
                 ],
               ),
             ],

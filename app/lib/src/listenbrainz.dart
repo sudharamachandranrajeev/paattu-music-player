@@ -129,24 +129,7 @@ List<(Json, Json)> pendingListens(Json data) {
 
 /// Add the plays read (playOfListen's) to history [data], in time order,
 /// each once. Returns the ones added, oldest first.
-List<(Json, Json)> mergeListens(Json data, List<(Json, Json)> found) {
-  final plays = asList(data['plays']);
-  final tracks = asJson(data['tracks']);
-  final have = {for (final p in plays.whereType<Map>()) '${p['id']}@${p['at']}'};
-  final added = <(Json, Json)>[];
-  for (final (play, song) in [...found]..sort((a, b) => (a.$1['at'] as int).compareTo(b.$1['at'] as int))) {
-    if (!have.add('${play['id']}@${play['at']}')) continue;
-    var at = plays.length;
-    while (at > 0 && plays[at - 1] is Map && (toInt((plays[at - 1] as Map)['at']) ?? 0) > (play['at'] as int)) {
-      at--;
-    }
-    plays.insert(at, play);
-    tracks[asString(play['id'])] = storedTrack(song);
-    added.add((play, song));
-  }
-  if (plays.length > historyLimit) plays.removeRange(0, plays.length - historyLimit);
-  return added;
-}
+List<(Json, Json)> mergeListens(Json data, List<(Json, Json)> found) => mergePlays(data, found);
 
 class ListenBrainzException implements Exception {
   ListenBrainzException(this.message);

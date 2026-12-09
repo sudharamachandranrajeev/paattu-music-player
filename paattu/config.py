@@ -25,8 +25,8 @@ DEFAULTS = {
         "marginY": 56,
         "scale": 1.0,
         "opacity": 0.92,
+        # The one-tap mix buttons on the widget while nothing plays (IdlePicks.qml).
         "showQuickPicks": True,
-        "showUpNext": True,
     },
     "queue": {"dedupe": True, "skipTrailers": True},
     "languages": ["Malayalam", "Tamil"],
@@ -135,7 +135,7 @@ def validate(key, value):
     if key == "lyrics.effect" and value not in LYRIC_EFFECTS:
         raise ValueError("lyrics.effect is one of: " + ", ".join(LYRIC_EFFECTS))
     if key in ("autoRadio", "offline.autoSave", "songInfo", "lyrics.show", "lyrics.gradient",
-               "lyrics.transliterate") and not isinstance(value, bool):
+               "lyrics.transliterate", "desktop.showQuickPicks") and not isinstance(value, bool):
         raise ValueError(key + " is true or false")
     if key == "offline.limitMb" and not (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
         raise ValueError("offline.limitMb is a number of megabytes (0 for no limit)")

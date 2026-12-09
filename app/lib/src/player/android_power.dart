@@ -42,10 +42,6 @@ Future<void> androidScreenAwake(bool on) async {
   }
 }
 
-/// Whether the media notification (and with it the lock screen and launcher
-/// widget controls) is allowed. Always true before Android 13.
-Future<bool> androidNotificationsAllowed() => _ask('notificationsAllowed');
-
 /// Ask for the notification permission, if it isn't given yet.
 Future<void> androidAskNotifications() => _ask('askNotifications');
 

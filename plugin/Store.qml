@@ -34,7 +34,7 @@ Item {
   readonly property var defaults: ({
     theme: "omarchy",
     desktop: { enabled: true, workspace: 1, monitor: "", style: "vinyl", position: "bottom-left",
-      marginX: 56, marginY: 56, scale: 1.0, opacity: 0.92, showQuickPicks: true, showUpNext: true },
+      marginX: 56, marginY: 56, scale: 1.0, opacity: 0.92, showQuickPicks: true },
     languages: ["Malayalam", "Tamil"],
     videoBackground: true,
     videoMode: false,

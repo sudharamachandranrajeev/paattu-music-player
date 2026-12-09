@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.4+10004
+version: 1.1.0+10100
 
 environment:
   sdk: ^3.13.5
@@ -66,6 +66,19 @@ dependencies:
     path: packages/flutter_onnxruntime
   # The phone's tilt, which the 3D cover follows.
   sensors_plus: ^7.1.1
+  # Brahma sync (lib/src/brahma): the Brahma apps' shared account, encrypted
+  # on-device database and end-to-end encrypted sync, which carries the songs
+  # played between devices. Its own drift tables and Riverpod providers.
+  brahma_core:
+    git:
+      url: https://github.com/sudharamachandranrajeev/brahma-life-suite.git
+      path: core
+<<<<<<< Updated upstream
+=======
+      ref: 73d163ec1d5e02488133471cd563e80b48c6ba41
+>>>>>>> Stashed changes
+  drift: ^2.35.2
+  flutter_riverpod: ^3.4.3
 
 dev_dependencies:
   flutter_test:
@@ -77,6 +90,9 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  # Makes lib/src/brahma/database.g.dart from its tables.
+  drift_dev: ^2.35.1
+  build_runner: ^2.16.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -101,3 +117,10 @@ flutter:
           weight: 600
         - asset: assets/fonts/Poppins-Bold.ttf
           weight: 700
+
+# Brahma sync's database is SQLite3MultipleCiphers, so it is encrypted at rest
+# on every platform (see doc/hook.md in package:sqlite3).
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc

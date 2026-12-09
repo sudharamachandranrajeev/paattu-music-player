@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../links.dart';
 import '../sources/jiosaavn.dart';
+import '../sources/soundcloud.dart' show soundcloudUserSets;
 import '../sources/sources.dart' as sources;
 import '../sources/youtube.dart';
 import '../util.dart';
@@ -337,12 +338,32 @@ class _ArtistPageState extends State<ArtistPage> {
           _addAll(_albums, [...asList(data['albums']).map(asJson), ...asList(data['singles']).map(asJson)]);
           if (songs.isEmpty) _done = true;
         case 'youtube':
-          // A channel: its popular uploads, and its own playlists.
+          // A channel: its popular uploads (its latest when it has no
+          // popular list), and its own playlists. Each is fetched on its
+          // own, so one failing still shows the other.
           final id = asString(widget.artist['id']);
-          final popular = sources.youtubeSongs(await playlistDetails('UULP${id.substring(2)}'));
-          _songs.addAll(popular.where((s) => _seen.add(asString(s['id']))));
-          try {
-            final info = await channelPlaylists(asString(widget.artist['url']));
+          Future<List<Json>> uploads() async {
+            Object? failure;
+            for (final kind in const ['UULP', 'UULF']) {
+              try {
+                final songs = sources.youtubeSongs(await playlistDetails('$kind${id.substring(2)}'));
+                if (songs.isNotEmpty) return songs;
+              } catch (error) {
+                failure ??= error;
+              }
+            }
+            if (failure != null) throw failure;
+            return const [];
+          }
+
+          Future<(T?, Object?)> settled<T>(Future<T> f) => f.then((v) => (v, null), onError: (Object e) => (null, e));
+          // Both asked at once.
+          final songsAsked = settled(uploads());
+          final listsAsked = settled(channelPlaylists(asString(widget.artist['url'])));
+          final (songs, songsFailed) = await songsAsked;
+          final (info, listsFailed) = await listsAsked;
+          _songs.addAll((songs ?? const <Json>[]).where((s) => _seen.add(asString(s['id']))));
+          if (info != null) {
             if (asString(info['avatar']).isNotEmpty) _art = asString(info['avatar']);
             _addAll(_playlists, [
               for (final p in asList(info['playlists']).map(asJson))
@@ -356,8 +377,23 @@ class _ArtistPageState extends State<ArtistPage> {
                     'art': asString(p['thumbnail']),
                   },
             ]);
+          }
+          if (_songs.isEmpty && _playlists.isEmpty) throw songsFailed ?? listsFailed ?? SourceException('nothing on this channel yet');
+          _done = true;
+        case 'soundcloud':
+          // A user: their songs, and their own albums and playlists.
+          final sets = soundcloudUserSets(asString(widget.artist['id']))
+              .then<({List<Json> albums, List<Json> playlists})?>((s) => s, onError: (Object _) => null);
+          try {
+            _songs.addAll((await sources.resolveLink(asString(widget.artist['url']))).where((s) => _seen.add(asString(s['id']))));
           } catch (_) {
-            // the songs are the main thing
+            final found = await sets;
+            if (found == null || (found.albums.isEmpty && found.playlists.isEmpty)) rethrow;
+          }
+          final found = await sets;
+          if (found != null) {
+            _addAll(_albums, found.albums);
+            _addAll(_playlists, found.playlists);
           }
           _done = true;
         default:

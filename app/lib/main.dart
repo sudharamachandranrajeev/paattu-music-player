@@ -7,10 +7,12 @@ import 'dart:ui';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show UncontrolledProviderScope;
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'src/app_state.dart';
+import 'src/brahma/sync.dart';
 import 'src/charts.dart';
 import 'src/device.dart';
 import 'src/history.dart';
@@ -109,6 +111,8 @@ Future<void> main() async {
 
   // Plays scrobbled to ListenBrainz, and other devices' read back.
   final listenBrainz = ListenBrainz(history, library, settings);
+  // Plays carried between your devices by your Brahma account, when on.
+  final brahma = BrahmaSync(history, library, settings);
 
   final player = await _player();
   try {
@@ -165,7 +169,8 @@ Future<void> main() async {
   playback();
   settings.addListener(playback);
 
-  // A newer Paattu: looked for once a day, quietly, and offered from Settings.
+  // A newer Paattu: looked for about once a day (updateCheckEvery), quietly,
+  // and offered from Settings.
   final updates = UpdateManager(
     currentVersion: appVersion,
     dir: Directory('${dir.path}${Platform.pathSeparator}updates'),
@@ -189,9 +194,11 @@ Future<void> main() async {
     // playing by their loudness (the rhythm Now Playing's cover moves with).
     level: (track) async => (await player.rhythmOf(track))?.level,
   );
-  final app = AppState(library, settings, player, history, offline, updates, listenBrainz, charts, lyrics);
-  runApp(PaattuApp(state: app));
+  final app = AppState(library, settings, player, history, offline, updates, listenBrainz, charts, lyrics,
+      brahma: brahma);
+  runApp(UncontrolledProviderScope(container: brahma.container, child: PaattuApp(state: app)));
   fire(listenBrainz.sync());
+  fire(brahma.start());
   fire(_lookForUpdates(app));
   if (Platform.isAndroid) fire(_androidBackground(settings));
   final problem = playbackUnavailable;
@@ -209,16 +216,27 @@ Future<void> _androidBackground(Settings settings) async {
   await androidAskBatteryExempt();
 }
 
-/// Look for a newer Paattu each time the app starts, quietly, and ask whether
-/// to install it when there is one (update.dart). What it finds is kept in
-/// settings, so Settings can say it without asking GitHub again.
+/// How long after one look for a newer Paattu the next start looks again.
+const updateCheckEvery = Duration(hours: 20);
+
+/// Look for a newer Paattu as the app starts, quietly, at most about once a
+/// day, and ask whether to install it when there is one (update.dart). What
+/// it finds is kept in settings, so Settings (and the starts in between) can
+/// say it without asking GitHub again; Settings › About can still look now.
 Future<void> _lookForUpdates(AppState app) async {
   final settings = app.settings;
-  settings.updateChecked = nowStamp();
-  await app.updates.check(quiet: true);
+  final last = DateTime.tryParse(settings.updateChecked);
+  if (last == null || DateTime.now().toUtc().difference(last) >= updateCheckEvery || last.isAfter(DateTime.now().toUtc())) {
+    settings.updateChecked = nowStamp();
+    await app.updates.check(quiet: true);
+    settings.updateOffered = app.updates.available?.toJson();
+  }
   final release = app.updates.available;
-  settings.updateOffered = release?.toJson();
-  if (release == null || !isNewerVersion(release.version, settings.updateSkipped)) return;
+  if (release == null ||
+      !isNewerVersion(release.version, appVersion) ||
+      !isNewerVersion(release.version, settings.updateSkipped)) {
+    return;
+  }
   // The first page may still be on its way.
   for (var i = 0; i < 50 && app.navigator.currentState?.overlay == null; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 100));

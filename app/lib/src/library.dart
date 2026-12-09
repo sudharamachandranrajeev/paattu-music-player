@@ -162,21 +162,6 @@ class Library extends ChangeNotifier {
   Json? playlist(String id) => playlists[id] is Map ? asJson(playlists[id]) : null;
   Json? user(String id) => users[id] is Map ? asJson(users[id]) : null;
 
-  /// A followed user by channel id, @handle, name or URL fragment.
-  Json? findUser(String query) {
-    final q = query.trim().toLowerCase().replaceFirst(RegExp('^@+'), '');
-    if (q.isEmpty) return null;
-    for (final value in users.values) {
-      final u = asJson(value);
-      for (final c in [u['id'], u['handle'], u['name'], u['url']].map(asString)) {
-        if (c.isEmpty) continue;
-        final lc = c.toLowerCase();
-        if (lc.replaceFirst(RegExp('^@+'), '') == q || lc.endsWith('/$q') || lc.endsWith('/@$q')) return u;
-      }
-    }
-    return null;
-  }
-
   List<Json> playlistTracks(String playlistId) {
     final p = playlist(playlistId);
     return [for (final id in asStrings(p?['tracks'])) ?track(id)];
@@ -276,10 +261,6 @@ class Library extends ChangeNotifier {
 
   bool isFavourite(String trackId) => asStrings(playlist(favouritesId)?['tracks']).contains(trackId);
   bool isSaved(String trackId) => asStrings(playlist(savedId)?['tracks']).contains(trackId);
-
-  /// Playlists of yours a song is in.
-  List<Json> playlistsWith(String trackId) =>
-      ownPlaylists().where((p) => asStrings(p['tracks']).contains(trackId)).toList();
 
   /// Heart or unheart a song. Returns whether it's a favourite now.
   bool toggleFavourite(Json track) {
@@ -550,6 +531,37 @@ class Library extends ChangeNotifier {
     return picked;
   }
 
+  /// The playlists taken out of a followed profile (removePlaylist), newest
+  /// first: id -> {title, owner, removed}.
+  List<MapEntry<String, Json>> removedPlaylistsOf(String ownerId) =>
+      removed.entries
+          .map((e) => MapEntry(e.key, asJson(e.value)))
+          .where((e) => e.value['owner'] == ownerId)
+          .toList()
+        ..sort((a, b) => asString(b.value['removed']).compareTo(asString(a.value['removed'])));
+
+  /// Put a YouTube playlist on its owner's page again (when you follow the
+  /// owner), as removePlaylist took it off.
+  void linkToOwner(String playlistId, String ownerId) {
+    final p = playlist(playlistId);
+    final owner = user(ownerId);
+    if (p == null || owner == null || p['local'] == true) return;
+    p['owner'] = ownerId;
+    if (asString(p['ownerName']).isEmpty) p['ownerName'] = owner['name'];
+    final listed = asStrings(owner['playlists']);
+    if (!listed.contains(playlistId)) owner['playlists'] = [...listed, playlistId];
+  }
+
+  /// Forget the songs taken out of a YouTube playlist, so its next refresh
+  /// brings them back. Returns how many.
+  int unremoveTracks(String playlistId) {
+    final p = playlist(playlistId);
+    if (p == null) return 0;
+    final count = asStrings(p['removedTracks']).length;
+    p.remove('removedTracks');
+    return count;
+  }
+
   /// Take songs out of a playlist; refreshing it from YouTube won't bring them back.
   List<String> removeTracks(String playlistId, List<String> trackIds) {
     final p = playlist(playlistId);
@@ -595,18 +607,6 @@ class Library extends ChangeNotifier {
     final mix = findMix(ref);
     if (mix == null) throw LibraryException("There's no mix called $ref");
     return mix;
-  }
-
-  String sourceTitle(Json source) {
-    final id = asString(source['id']);
-    switch (source['type']) {
-      case 'language':
-        return id;
-      case 'user':
-        return asString(user(id)?['name']);
-      default:
-        return asString(playlist(id)?['title']);
-    }
   }
 
   /// The playlists a mix shuffles, in the order of its sources.

@@ -47,8 +47,9 @@ It streams from public sites, so a site change can break a source until the next
   crossfades and a sleep timer.
 - 📥 **Plays without internet** – songs you play to the end are kept on the device (2 GB by
   default), and take over when the connection drops.
-- 🔁 **Follows you between devices** – your plays sync through ListenBrainz (a free, open
-  listening log), so suggestions match everywhere.
+- 🔁 **Follows you between devices** – your plays sync through your private Brahma account
+  (encrypted on the device first) or through ListenBrainz (a free, open listening log), so
+  suggestions match everywhere.
 - 🖥️ **At home on Omarchy** – a bar control, a desktop widget, an app window, media keys and a
   `paattu` command. The full list is in the [feature guide](docs/guide.md).
 
@@ -167,9 +168,28 @@ an earlier version** undoes an update.
 
 ### Step 4 (optional) – Sync your plays
 
-To carry your plays between devices, make a free [ListenBrainz](https://listenbrainz.org) account.
+Pick one way (or both) to carry your plays between the Paattu apps on your phone and computers.
+
+**Brahma sync (private).** Uses the same account as the other Brahma apps, on your own sync server.
+
+1. On your first device, open **Settings → Sync with your Brahma account**.
+2. Tap **Set up sync** and follow the steps. Already have a Brahma account? Tap **Sign in with e-mail**.
+3. Tap **Add a device**. It shows a link and a code.
+4. On the other device, open **Settings → Sync with your Brahma account → Join from another device**
+   and paste that link.
+
+Songs played on one device now show up in the others' history, made-for-you playlists and radio.
+Everything is encrypted before it leaves the device. The Linux `paattu` command doesn't use Brahma
+sync yet; use ListenBrainz there.
+
+**ListenBrainz (public).** Make a free [ListenBrainz](https://listenbrainz.org) account.
 On each device, open **Settings → Scrobble to ListenBrainz** and paste your user token (on Linux:
 `paattu listenbrainz login`). Your ListenBrainz history is public.
+
+## ⬆️ Updating
+
+Paattu checks for updates by itself and asks before installing one. Changed your mind? **Settings → About → Go back to an earlier
+version** undoes an update.
 
 ## 🧭 How it works
 
@@ -179,6 +199,7 @@ flowchart LR
     S --> E["🎛️ Music engine (mpv)<br/>on Linux"]
     E --> O["🖥️ Omarchy bar, widget<br/>and app window"]
     A <-->|"plays only, optional"| L[("🔁 ListenBrainz")]
+    A <-->|"plays only, encrypted, optional"| B[("🔐 Your Brahma sync server")]
     E <-->|"plays only, optional"| L
 ```
 
@@ -196,7 +217,8 @@ flowchart LR
 - **Copy it anywhere**: **Settings → Export the library**, then **Import a library** on the other
   device.
 - **What leaves the device:** searches and streams go to the music sites. Plays go to ListenBrainz
-  only if you sign in.
+  only if you sign in. With Brahma sync on, plays go to your own sync server, encrypted on the
+  device so the server can't read them.
 
 > [!IMPORTANT]
 > On Android, uninstalling Paattu deletes its library. Use **Settings → Export the library** first.

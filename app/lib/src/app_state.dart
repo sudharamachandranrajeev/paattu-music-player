@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'brahma/sync.dart';
 import 'charts.dart';
 import 'history.dart';
 import 'library.dart';
@@ -25,7 +26,7 @@ import 'util.dart';
 
 /// The version in pubspec.yaml. A test keeps this and pubspec together, so
 /// the app never says it's a version it isn't.
-const sourceVersion = '1.0.4';
+const sourceVersion = '1.1.0';
 
 /// What this build says it is, read at start-up (package_info_plus), which is
 /// the truth the updater compares against. It starts as [sourceVersion], so a
@@ -46,7 +47,7 @@ Future<void> readAppVersion() async {
 
 class AppState {
   AppState(this.library, this.settings, this.player, this.history, this.offline, this.updates, this.listenBrainz,
-      this.charts, this.lyrics)
+      this.charts, this.lyrics, {this.brahma})
       : made = MadeForYou(history, library);
 
   final Library library;
@@ -62,6 +63,9 @@ class AppState {
 
   /// Scrobbling to ListenBrainz, which carries plays between devices.
   final ListenBrainz listenBrainz;
+
+  /// Brahma sync of the songs played (brahma/sync.dart); null in tests.
+  final BrahmaSync? brahma;
   final MadeForYou made;
 
   /// What's played most this week, by language (charts.dart).
@@ -118,11 +122,59 @@ class AppState {
     final id = playlistId(query);
     if (id == null) throw SourceException("that isn't a YouTube playlist link");
     final details = await playlistDetails(id);
+    // A playlist removed before and added again by its link comes back whole:
+    // no longer marked removed, and on its profile's page again.
+    final wasOwner = asString(asJson(library.removed[id])['owner']);
+    library.unremovePlaylists(ids: [id]);
     final entry = library.setPlaylistTracks(details);
     library.setSaved(id, true);
+    library.linkToOwner(id, asString(entry['owner']).isNotEmpty ? asString(entry['owner']) : wasOwner);
     if (language.isNotEmpty) library.setPlaylistLanguage(id, language);
     library.changed();
     return entry;
+  }
+
+  /// Bring back the playlists taken out of a followed profile: its list of
+  /// playlists is read again from YouTube, and the ones brought back are
+  /// saved to the shelves. Returns their titles (ones gone from YouTube are
+  /// left out).
+  Future<List<String>> restorePlaylists(String userId) async {
+    final user = library.user(userId);
+    if (user == null) return [];
+    final ids = [for (final e in library.removedPlaylistsOf(userId)) e.key];
+    if (ids.isEmpty) return [];
+    // Read first, so a failure leaves them marked removed.
+    final info = await channelPlaylists(asString(user['url']).isNotEmpty ? asString(user['url']) : userId);
+    library.unremovePlaylists(ids: ids);
+    library.upsertUser(info, asString(user['language']));
+    // Ones no longer listed on the profile come back by id.
+    for (final id in ids.where((id) => library.playlist(id) == null)) {
+      try {
+        library.setPlaylistTracks(await playlistDetails(id));
+        library.linkToOwner(id, userId);
+      } catch (error, stack) {
+        problemLog.error('restore playlist $id', error, stack);
+      }
+    }
+    final back = <String>[];
+    for (final id in ids) {
+      final p = library.playlist(id);
+      if (p == null) continue;
+      library.setSaved(id, true);
+      back.add(asString(p['title']));
+    }
+    library.changed();
+    return back;
+  }
+
+  /// Bring back the songs taken out of a YouTube playlist, by loading it
+  /// again. Returns how many there were.
+  Future<int> restoreSongs(String playlistId) async {
+    final count = library.unremoveTracks(playlistId);
+    if (count == 0) return 0;
+    library.changed();
+    await fetchPlaylist(playlistId);
+    return count;
   }
 
   /// What a pasted link is: ('playlist', id) or ('user', query).

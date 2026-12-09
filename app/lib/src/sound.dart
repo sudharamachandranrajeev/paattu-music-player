@@ -379,16 +379,6 @@ class Sound {
   /// The preset these bands are ("" for none).
   String get matchingPreset => presets.where((p) => _sameBands(_bandsOf(p.bands), bands)).firstOrNull?.id ?? '';
 
-  /// A built-in preset's id from its id or name (any case), or a saved
-  /// preset's name; null if there's none.
-  String? findPreset(String name) {
-    final wanted = name.trim().toLowerCase();
-    for (final p in presets) {
-      if (p.saved ? p.id.toLowerCase() == wanted : (p.id == wanted || p.name.toLowerCase() == wanted)) return p.id;
-    }
-    return null;
-  }
-
   /// Bands moved: the preset follows them.
   Sound withBands(List<double> next) {
     final moved = copyWith(bands: next);

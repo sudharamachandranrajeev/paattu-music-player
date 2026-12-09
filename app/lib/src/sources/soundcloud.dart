@@ -139,6 +139,18 @@ Future<List<Json>> searchSoundCloudCollections(String query, String kind, {int p
   ];
 }
 
+/// A SoundCloud user's own albums and playlists (as search results), for
+/// their page beside their songs.
+Future<({List<Json> albums, List<Json> playlists})> soundcloudUserSets(String userId) async {
+  Future<List<Json>> sets(String path) async {
+    final data = asJson(await _api('/users/$userId/$path', {'limit': '30'}));
+    return [for (final item in asList(data['collection'])) ?soundcloudCollection(item)];
+  }
+
+  final found = await Future.wait([sets('albums'), sets('playlists_without_albums')]);
+  return (albums: found[0], playlists: found[1]);
+}
+
 /// The songs behind a SoundCloud track, set (album / playlist) or profile link.
 Future<List<Json>> resolveSoundCloud(String url) async {
   final data = asJson(await _api('/resolve', {'url': url}));

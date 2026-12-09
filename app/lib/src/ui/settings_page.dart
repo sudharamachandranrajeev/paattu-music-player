@@ -5,12 +5,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:brahma_core/brahma_core.dart' show SyncCard;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
+import '../brahma/sync.dart';
 import '../charts.dart' show chartLanguages;
 import '../device.dart';
 import '../links.dart';
@@ -485,6 +487,7 @@ class SettingsPage extends StatelessWidget {
               ],
             ),
             const SectionHeader('Sync between devices'),
+            if (app.brahma case final brahma?) _BrahmaSyncTiles(app: app, brahma: brahma),
             _ListenBrainzTiles(app: app),
             const SectionHeader('Library'),
             GlassGroup(
@@ -582,6 +585,72 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
+      );
+    },
+  );
+}
+
+/// Brahma sync (brahma/sync.dart): your Brahma account carries the songs
+/// played here to your other devices, encrypted end to end and private. Off
+/// until turned on; then Brahma's own card signs in, adds devices and syncs.
+class _BrahmaSyncTiles extends StatelessWidget {
+  const _BrahmaSyncTiles({required this.app, required this.brahma});
+  final AppState app;
+  final BrahmaSync brahma;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: brahma,
+    builder: (context, _) {
+      final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+      if (!brahma.ready || !app.settings.brahmaSync) {
+        return GlassGroup(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.cloud_sync_outlined),
+              title: const Text('Sync with your Brahma account'),
+              subtitle: Text(
+                brahma.opening
+                    ? 'Starting…'
+                    : brahma.problem != null
+                    ? "Couldn't start: ${brahma.problem}"
+                    : 'Songs you play here show up on your other devices, and theirs here: '
+                          'history, made-for-you playlists and the radio follow you. '
+                          'Private and encrypted on the device first',
+              ),
+              trailing: brahma.opening
+                  ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.chevron_right),
+              onTap: brahma.opening ? null : () => fire(brahma.turnOn()),
+            ),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: SyncCard()),
+          GlassGroup(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.cloud_off_outlined),
+                title: const Text('Turn off Brahma sync here'),
+                subtitle: Text('Your plays stay here and on your other devices', style: TextStyle(color: muted)),
+                onTap: () async {
+                  if (await confirm(
+                    context,
+                    title: 'Turn off Brahma sync?',
+                    body: 'This device signs out of your Brahma account and stops sending its plays. '
+                        'Nothing is deleted.',
+                    action: 'Turn off',
+                  )) {
+                    await attempt(app, brahma.turnOff, failure: "Couldn't turn it off");
+                  }
+                },
+              ),
+            ],
+          ),
+        ],
       );
     },
   );
