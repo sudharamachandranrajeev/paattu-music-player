@@ -12,27 +12,31 @@ phones=(dist/*-android.apk)
 apk=${phones[0]}
 # Exercise Android's real signature and package replacement checks before
 # publishing. Never uninstall or clear data if replacement is refused.
-if [[ ${GITHUB_REF:-} == refs/tags/v1.3.0 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.3.1 ]]; then
   previous=$(mktemp --suffix=.apk)
   curl --fail --location --retry 3 --output "$previous" \
     https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.2.0/Paattu-1.2.0-android.apk
   echo "f59daef3f4fa445059eede9656ced77522d7358723b035d595c4b25626b8ae0d  $previous" | sha256sum --check -
   adb install "$previous"
   rm "$previous"
-  adb shell am start -W -n dev.paattu.paattu/.MainActivity
-  adb shell am force-stop dev.paattu.paattu
+  # Starting 1.2.0 here leaves Android's first-run battery prompt above
+  # the replacement. Verify the installed package without launching it.
+  details=$(adb shell dumpsys package dev.paattu.paattu)
+  grep -Eq 'versionCode=10200([[:space:]]|$)' <<< "$details"
+  echo "Verified official Paattu 1.2.0 installed (build 10200)"
 fi
 adb install -r "$apk"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.3.0 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.3.1 ]]; then
   details=$(adb shell dumpsys package dev.paattu.paattu)
-  grep -Eq 'versionCode=10300([[:space:]]|$)' <<< "$details"
-  echo "Verified in-place replacement of official Paattu 1.2.0 with build 10300"
+  grep -Eq 'versionCode=10301([[:space:]]|$)' <<< "$details"
+  echo "Verified in-place replacement of official Paattu 1.2.0 with build 10301"
 fi
 adb logcat -c
 adb shell am start -W -n dev.paattu.paattu/.MainActivity
 sleep 20
 adb exec-out screencap -p >"$out/android.png" || true
-adb logcat -d >"$out/logcat.txt" || true
+adb logcat -d >"$out/logcat.txt"
+[[ -s "$out/logcat.txt" ]] || { echo "::error::Missing Android startup log"; exit 1; }
 
 if ! adb shell pidof dev.paattu.paattu >/dev/null; then
   grep -E 'AndroidRuntime|FATAL|flutter' "$out/logcat.txt" | tail -80 || true

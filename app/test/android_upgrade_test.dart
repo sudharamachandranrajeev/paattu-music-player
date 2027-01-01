@@ -69,7 +69,7 @@ void main() {
       handedOff = true;
       return true;
     });
-    final updater = UpdateManager(currentVersion: '1.3.0', dir: dir, os: 'android');
+    final updater = UpdateManager(currentVersion: '1.3.1', dir: dir, os: 'android');
     final apk = File('${dir.path}/mock.apk');
     // Block the atomic temporary file without relying on permissions or a full disk.
     final obstruction = await Directory('${settings.path}.$pid.tmp').create();

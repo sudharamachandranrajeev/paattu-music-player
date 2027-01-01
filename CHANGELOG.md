@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — Cinematic and automatic cassette
+## 1.3.1 — Cinematic and automatic cassette
 
 - **Update in place.** Open the Android APK over your official Paattu installation and choose Update. Keep the app installed and its storage intact to preserve playlists, preferences and listening history. If Android refuses the update, stop and check the installed version and signing key.
 - Horizon becomes Cinematic. Now Playing uses the current song’s artwork, colours and matching video. Tap the artwork to hide controls.
