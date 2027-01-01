@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../cassette_picture.dart';
 import '../device.dart';
 import 'glass.dart';
 import 'home_page.dart';
@@ -31,8 +32,19 @@ class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
   StreamSubscription<String>? _messages;
   StreamSubscription<bool>? _playback;
   String? _sent;
+  final _picture = CassettePicture(offerCassetteVideo);
+  String? _requested;
+  final _changes = <StreamSubscription<dynamic>>[];
+
+  void _syncPicture() {
+    final player = widget.state.player;
+    final settings = widget.state.settings;
+    unawaited(_picture.sync(_requested, player.current.value, player.playingVideo.value,
+        settings.allowCassetteVideo && player.playing ? settings.videoBlur : 0));
+  }
 
   void _syncCassette() {
+    _syncPicture();
     final settings = widget.state.settings;
     final theme = settings.autoCassette && widget.state.player.playing ? settings.lockPlayer : 'off';
     if (theme == _sent) return;
@@ -55,6 +67,12 @@ class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
     if (Platform.isAndroid && !onTv) {
       WidgetsBinding.instance.addObserver(this);
       widget.state.settings.addListener(_syncCassette);
+      listenForCassette((key) {
+        _requested = key;
+        _syncPicture();
+      });
+      _changes.add(widget.state.player.current.listen((_) => _syncPicture()));
+      _changes.add(widget.state.player.playingVideo.listen((_) => _syncPicture()));
       _playback = widget.state.player.playingStream.listen((_) => _syncCassette());
       _syncCassette();
     }
@@ -64,6 +82,11 @@ class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
   void dispose() {
     _messages?.cancel();
     if (_playback != null) {
+      listenForCassette(null);
+      for (final change in _changes) {
+        unawaited(change.cancel());
+      }
+      unawaited(_picture.sync(null, null, null, 0));
       _playback!.cancel();
       widget.state.settings.removeListener(_syncCassette);
       WidgetsBinding.instance.removeObserver(this);

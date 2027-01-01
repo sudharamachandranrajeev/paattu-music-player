@@ -268,19 +268,28 @@ const videoTries = 3;
 /// behind Now Playing ([videoYouTube] gets a bigger one). Null when there's
 /// none; looked up once a session (the picture again when its link runs
 /// out). Same as video_for on the desktop.
-Future<FoundVideo?> videoFor(Json track) async {
+Future<FoundVideo?> videoFor(Json track, {bool Function()? active}) async {
   final key = '${track['site']}:${track['id']}';
   final asked = _videos[key];
   if (asked != null) {
     try {
       final known = await asked;
+      if (active != null && !active()) return null;
       if (known == null || known.picture.fresh) return known;
-      final picture = await videoYouTube(known.id);
+      final picture = await videoYouTube(known.id, active: active);
       if (picture != null) return (id: known.id, picture: picture);
     } catch (_) {
       // asked again below
     }
     if (identical(_videos[key], asked)) _videos.remove(key);
+  }
+  // A cassette lookup may end on screen-off. Keep it out of the foreground
+  // in-flight cache so cancellation cannot poison Now Playing's result.
+  if (active != null) {
+    if (!active()) return null;
+    final result = await findVideo(track, searchYouTube, (id) => videoYouTube(id, active: active), active: active);
+    if (active() && result != null) _videos[key] ??= Future.value(result);
+    return result;
   }
   final found = _videos[key] ??= findVideo(track, searchYouTube, videoYouTube);
   try {
@@ -296,8 +305,10 @@ Future<FoundVideo?> videoFor(Json track) async {
 Future<FoundVideo?> findVideo(
   Json track,
   Future<List<Json>> Function(String query, {int limit}) search,
-  Future<ResolvedStream?> Function(String id) video,
-) async {
+  Future<ResolvedStream?> Function(String id) video, {
+  bool Function()? active,
+}) async {
+  if (active != null && !active()) return null;
   final own = _youTubeId(track);
   if (own != null) {
     final picture = await video(own);
@@ -309,6 +320,7 @@ Future<FoundVideo?> findVideo(
       .where((s) => s.isNotEmpty)
       .join(' ');
   if (seconds == null || query.isEmpty) return null;
+  if (active != null && !active()) return null;
   final found = await search(query, limit: 6);
   final near = [
     for (final t in found)
@@ -316,6 +328,7 @@ Future<FoundVideo?> findVideo(
         asString(t['id']),
   ];
   for (final id in near.take(videoTries)) {
+    if (active != null && !active()) return null;
     try {
       final picture = await video(id);
       if (picture != null) return (id: id, picture: picture);

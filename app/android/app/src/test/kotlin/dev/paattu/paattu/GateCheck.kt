@@ -26,4 +26,12 @@ fun main() {
     gate.theme = "graphite"
     check(gate.take(false, true) == "graphite")
     println("10 cassette foreground gate assertions passed")
+    check(gate.onWake(true, true, true, false) == "graphite")
+    check(gate.onWake(true, false, true, false) == null)
+    check(gate.onWake(true, true, false, false) == null)
+    check(gate.onWake(false, true, true, false) == null)
+    check(gate.onWake(true, true, true, true) == null)
+    gate.theme = "off"
+    check(gate.onWake(true, true, true, false) == null)
+    println("6 cassette background gate assertions passed")
 }

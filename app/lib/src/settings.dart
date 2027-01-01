@@ -292,12 +292,16 @@ class Settings extends ChangeNotifier {
   Future<void> load() async {
     try {
       if (await file.exists()) {
-        _data = asJson(jsonDecode(await file.readAsString()));
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is! Json) throw const FormatException('Invalid settings');
+        _data = decoded;
         _data.putIfAbsent('discoverHome', () => false);
+        // Older manual cassette selections had no automatic flag.
+        if (_data.containsKey('lockPlayer')) _data.putIfAbsent('autoCassette', () => false);
       }
     } catch (_) {
       await setAside(file);
-      _data = {};
+      _data = {'lockPlayer': 'system'};
     }
     notifyListeners();
   }
@@ -326,16 +330,18 @@ class Settings extends ChangeNotifier {
   set discoverHome(bool on) => _set('discoverHome', on);
 
   String get lockPlayer => switch (_data['lockPlayer']) {
+    null when !_data.containsKey('lockPlayer') => 'graphite',
     'graphite' => 'graphite',
     'silver' => 'silver',
     _ => 'system',
   };
   set lockPlayer(String value) {
-    if (lockPlayer == 'system' || (value != 'graphite' && value != 'silver')) _data.remove('autoCassette');
+    _data['autoCassette'] = autoCassette && (value == 'graphite' || value == 'silver');
     _set('lockPlayer', value);
   }
 
-  bool get autoCassette => lockPlayer != 'system' && _data['autoCassette'] == true;
+  bool get autoCassette => lockPlayer != 'system' &&
+      (!_data.containsKey('autoCassette') || _data['autoCassette'] == true);
   set autoCassette(bool enabled) => _set('autoCassette', enabled && lockPlayer != 'system');
 
   bool get cassetteVideo => _data['cassetteVideo'] != false;

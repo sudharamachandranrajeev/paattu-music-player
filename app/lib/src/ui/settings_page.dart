@@ -271,7 +271,7 @@ class SettingsPage extends StatelessWidget {
               GlassGroup(children: [
                 const ListTile(
                   title: Text('Android controls are always available'),
-                  subtitle: Text('Anyone holding your locked phone can see the song and control playback while the cassette is open.'),
+                  subtitle: Text('Anyone holding your locked phone can see the song and control playback. To revoke background access, turn off Paattu in Android’s Display over other apps settings.'),
                 ),
                 for (final (id, label) in const [('system', 'Android only'), ('graphite', 'Graphite cassette'), ('silver', 'Silver cassette')])
                   ListTile(
@@ -284,10 +284,11 @@ class SettingsPage extends StatelessWidget {
                   SwitchListTile(
                     secondary: const Icon(Icons.lock_clock_outlined),
                     title: const Text('Automatically show cassette when locked'),
-                    subtitle: const Text('When music is playing and Paattu is on screen. Some phones only show Android controls.'),
+                    subtitle: const Text('While music plays. Turn on background access below to use it from other apps.'),
                     value: settings.autoCassette,
                     onChanged: (on) => settings.autoCassette = on,
                   ),
+                if (settings.autoCassette) const CassetteAccessTile(),
                 if (settings.lockPlayer != 'system')
                   SwitchListTile(
                     secondary: const Icon(Icons.blur_on),
@@ -296,7 +297,7 @@ class SettingsPage extends StatelessWidget {
                         ? 'Using album art while data saver is on.'
                         : !settings.videoBackground || settings.videoBlur == 0
                             ? 'Enable Video in the background and increase Video blur to use this.'
-                            : 'Uses the current Now Playing video on Android 12 or later. May use extra data. Otherwise shows album art.'),
+                            : 'On Android 12 or later, the visible cassette may search YouTube by song and artist. Uses extra data. Turn off for artwork only.'),
                     value: settings.cassetteVideo,
                     onChanged: (on) => settings.cassetteVideo = on,
                   ),
@@ -658,6 +659,58 @@ class SettingsPage extends StatelessWidget {
       );
     },
   );
+}
+
+class CassetteAccessTile extends StatefulWidget {
+  const CassetteAccessTile({super.key, this.access = cassetteAccess});
+  final Future<bool> Function({required bool open}) access;
+
+  @override
+  State<CassetteAccessTile> createState() => _CassetteAccessTileState();
+}
+
+class _CassetteAccessTileState extends State<CassetteAccessTile> with WidgetsBindingObserver {
+  bool? _granted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final allowed = await widget.access(open: false);
+    if (mounted) setState(() => _granted = allowed);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: Icon(_granted == true ? Icons.check_circle_outline : Icons.open_in_new),
+        title: Text(_granted == true ? 'Background access allowed' : 'Set up background access'),
+        subtitle: Text(_granted == true
+            ? 'On wake, Paattu can show the cassette over a locked screen. Some phones restrict this. Tap to manage.'
+            : 'In Android’s Display over other apps settings, choose Paattu and allow access. Otherwise Android controls appear when Paattu is in the background.'),
+        onTap: () async {
+          final opened = await widget.access(open: true);
+          if (!opened && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('In Android Settings, search for Display over other apps and select Paattu.'),
+            ));
+          }
+        },
+      );
 }
 
 /// Brahma sync (brahma/sync.dart): your Brahma account carries the songs

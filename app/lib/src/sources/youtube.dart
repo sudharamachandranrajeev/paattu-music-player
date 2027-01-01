@@ -602,8 +602,9 @@ ResolvedStream? videoPicture(Json response, {int height = 144, String agent = _v
 }
 
 /// A video's player response, as YouTube's Vision Pro app.
-Future<Json> _visionPlayer(String id, {bool fresh = false}) async {
+Future<Json> _visionPlayer(String id, {bool fresh = false, bool Function()? active}) async {
   final visitor = await _visitorId(fresh: fresh);
+  if (active != null && !active()) return {};
   final response = await postJson(_playerApi, {
     'context': {
       'client': {..._visionClient, 'visitorData': visitor},
@@ -625,8 +626,8 @@ Future<ResolvedStream> _visionStream(String id, {bool fresh = false}) async =>
     bestAudio(await _visionPlayer(id, fresh: fresh));
 
 /// A video's silent picture up to [height] lines (see [videoPicture]), or null.
-Future<ResolvedStream?> videoYouTube(String id, {int height = 144}) async =>
-    videoPicture(await _visionPlayer(id), height: height);
+Future<ResolvedStream?> videoYouTube(String id, {int height = 144, bool Function()? active}) async =>
+    videoPicture(await _visionPlayer(id, active: active), height: height);
 
 /// The best audio stream for a video: as YouTube's Vision Pro app, then again
 /// with a new visitor id, then (slower) youtube_explode's own ways, for when

@@ -31,4 +31,9 @@ internal class CassetteGate {
         leave()
         return selected
     }
+
+    // Theme is armed by the live playing stream only. Never wake the display
+    // or launch over an unlocked app, even when special access is granted.
+    fun onWake(interactive: Boolean, locked: Boolean, granted: Boolean, open: Boolean): String? =
+        if (interactive && locked && granted && !open) theme else null
 }

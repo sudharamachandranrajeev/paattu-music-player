@@ -12,6 +12,41 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
+  test('damaged settings cannot activate the cassette', () async {
+    for (final text in ['null', '[]', '7', '{']) {
+      await file.writeAsString(text);
+      final prefs = Settings(file);
+      await prefs.load();
+      expect(prefs.lockPlayer, 'system');
+      expect(prefs.autoCassette, isFalse);
+      expect(prefs.allowCassetteVideo, isFalse);
+    }
+  });
+
+  test('automatic Graphite and blur default on, explicit opt-outs survive restart', () async {
+    final prefs = Settings(file);
+    await prefs.load();
+    expect(prefs.lockPlayer, 'graphite');
+    expect(prefs.autoCassette, isTrue);
+    expect(prefs.allowCassetteVideo, isTrue);
+    prefs.lockPlayer = 'silver';
+    await prefs.flush();
+    final next = Settings(file);
+    await next.load();
+    expect(next.autoCassette, isTrue);
+    next.autoCassette = false;
+    next.cassetteVideo = false;
+    await next.flush();
+    await prefs.load();
+    expect(prefs.autoCassette, isFalse);
+    expect(prefs.allowCassetteVideo, isFalse);
+    prefs.lockPlayer = 'system';
+    await prefs.flush();
+    await next.load();
+    expect(next.lockPlayer, 'system');
+    expect(next.autoCassette, isFalse);
+  });
+
   test('manual cassette choices never opt an existing listener into automatic display', () async {
     await file.writeAsString('{"lockPlayer":"silver"}');
     final prefs = Settings(file);
@@ -51,6 +86,8 @@ void main() {
     await prefs.load();
     expect(prefs.nowPlayingStyle.label, 'Cinematic');
     expect(prefs.coverColors, isFalse);
+    expect(prefs.allowCassetteVideo, isTrue);
+    prefs.lockPlayer = 'system';
     expect(prefs.allowCassetteVideo, isFalse);
     prefs.lockPlayer = 'graphite';
     expect(prefs.allowCassetteVideo, isTrue);

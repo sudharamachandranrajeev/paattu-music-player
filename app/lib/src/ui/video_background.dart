@@ -21,7 +21,6 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:video_player/video_player.dart' as exo;
 
 import '../app_state.dart';
-import '../device.dart';
 import '../log.dart';
 import '../player/paattu_audio_handler.dart';
 import '../sources/http.dart';
@@ -268,13 +267,9 @@ double videoNudge(double drift) => drift.abs() < 60 ? 1.0 : 1 - (drift / 50).rou
 class _SongVideoPlayer extends ChangeNotifier {
   _SongVideoPlayer(this.app) {
     _sound = _player.playingVideo.listen((_) => _soundChanged());
-    if (Platform.isAndroid && !onTv) app.settings.addListener(_offer);
   }
 
   bool _visible = true;
-  ResolvedStream? _pictureSource;
-  int? _offeredBlur;
-  Timer? _expiry;
 
   // Keep the music session running. Only the foreground surface needs to
   // advance this decoder. Android may pause Flutter behind the cassette.
@@ -286,31 +281,8 @@ class _SongVideoPlayer extends ChangeNotifier {
     if (!value) {
       fire(p.pause());
     } else {
-      _offeredBlur = null;
-      _offer();
       fire(_keepInStep());
     }
-  }
-
-  void _offer() {
-    if (!Platform.isAndroid || onTv) return;
-    final source = _pictureSource;
-    final track = _track;
-    final settings = app.settings;
-    if (track == null || source == null || !source.fresh || !settings.allowCassetteVideo ||
-        source.codec != 'h264' || !source.uri.isScheme('https') || !shown) {
-      if (_offeredBlur != null) fire(offerCassetteVideo(null));
-      _offeredBlur = null;
-      return;
-    }
-    if (_offeredBlur == settings.videoBlur) return;
-    _offeredBlur = settings.videoBlur;
-    fire(offerCassetteVideo({
-      'id': trackKey(track),
-      'url': source.uri.toString(),
-      'headers': source.headers ?? const <String, String>{},
-      'blur': settings.videoBlur * .4,
-    }));
   }
 
   final AppState app;
@@ -405,11 +377,6 @@ class _SongVideoPlayer extends ChangeNotifier {
     _playing = _player.playingStream.listen((on) => fire(on && _visible ? playback.play() : playback.pause()));
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => fire(_keepInStep()));
     shown = songVideoShown.value = true;
-    if (Platform.isAndroid && !onTv) {
-      _pictureSource = picture;
-      _expiry = Timer(picture.expires.difference(DateTime.now()), _offer);
-      _offer();
-    }
     notifyListeners();
   }
 
@@ -435,7 +402,6 @@ class _SongVideoPlayer extends ChangeNotifier {
       final over = length > Duration.zero && music >= length;
       if (over == shown) {
         shown = songVideoShown.value = !over;
-        _offer();
         notifyListeners();
       }
       if (over) return;
@@ -483,9 +449,6 @@ class _SongVideoPlayer extends ChangeNotifier {
 
   void _stop() {
     _generation++;
-    _expiry?.cancel();
-    _pictureSource = null;
-    _offer();
     _timer?.cancel();
     _timer = null;
     final playing = _playing;
@@ -505,7 +468,6 @@ class _SongVideoPlayer extends ChangeNotifier {
 
   @override
   void dispose() {
-    app.settings.removeListener(_offer);
     _stop();
     _disposed = true;
     fire(_sound.cancel());

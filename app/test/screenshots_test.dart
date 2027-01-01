@@ -44,6 +44,31 @@ const _coverHost = 'covers.paattu.test';
 void main() {
   final out = Platform.environment['PAATTU_SHOTS'];
 
+  testWidgets('background cassette setup at phone width', skip: out == null, (tester) async {
+    await tester.runAsync(_loadFonts);
+    tester.view.physicalSize = const Size(720, 800);
+    tester.view.devicePixelRatio = 2;
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: themeById('porcelain').data,
+      home: Scaffold(body: ListView(children: [
+        for (final granted in [false, true])
+          CassetteAccessTile(access: ({required bool open}) async => granted),
+      ])),
+    )));
+    await tester.pumpAndSettle();
+    final frame = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await frame.toImage(pixelRatio: 2);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      File('$out/cassette-access-states.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
+  });
+
   testWidgets('screenshots', skip: out == null, (tester) async {
     await tester.runAsync(_loadFonts);
     final covers = (await tester.runAsync(_drawCovers))!;

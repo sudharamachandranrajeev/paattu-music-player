@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 — Cassette on wake
+
+- Install this update over the official Android app. Keep your app and its storage intact to retain playlists, settings, offline files and listening history. If Android refuses the update, stop and check the installed build.
+- Graphite and blurred video are on by default when no lock player was chosen. Existing Android-only, manual and video choices are preserved. Anyone holding a locked phone can see the song and control playback when the cassette is open.
+- For background playback, go to Settings → Lock screen player → Set up background access. Select Paattu in Android’s Display over other apps settings. This optional permission allows Paattu to open the cassette on wake while the phone is locked. Android may restrict this on some devices. You can revoke access in Android settings.
+- On Android 12 and later, the visible cassette can load a matching muted video even when Now Playing was never opened. This can use extra data. Data saver, reduced motion or unavailable video leave the artwork visible.
+
 ## 1.3.1 — Cinematic and automatic cassette
 
 - **Update in place.** Open the Android APK over your official Paattu installation and choose Update. Keep the app installed and its storage intact to preserve playlists, preferences and listening history. If Android refuses the update, stop and check the installed version and signing key.

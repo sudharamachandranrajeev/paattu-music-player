@@ -52,9 +52,13 @@ import android.widget.TextView
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// A dedicated screen, manual or explicitly opted in. Only playback controls are
+// A dedicated screen. Only playback controls are
 // reachable above the keyguard. Leaving it never dismisses the keyguard.
 class LockPlayerActivity : Activity() {
+    companion object {
+        private var instances = 0
+        val open get() = instances > 0
+    }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var browser: MediaBrowser
     private var session: MediaController? = null
@@ -87,7 +91,7 @@ class LockPlayerActivity : Activity() {
                 Intent.ACTION_SCREEN_ON -> if (automatic && unlocked) finish() else refresh()
                 Intent.ACTION_SCREEN_OFF -> {
                     handler.removeCallbacks(tick)
-                    video.stop()
+                    video.hide()
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = event.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -109,6 +113,7 @@ class LockPlayerActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        instances++
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
         else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         window.statusBarColor = paper
@@ -164,6 +169,9 @@ class LockPlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        // A manual cassette left via Home must not block a later lock event.
+        // Keep it across display sleep and configuration changes.
+        if (interactive && !isChangingConfigurations && !isFinishing) finish()
         if (!active) return super.onStop()
         active = false
         releaseSession()
@@ -181,11 +189,12 @@ class LockPlayerActivity : Activity() {
     override fun onPause() {
         resumed = false
         handler.removeCallbacks(tick)
-        video.stop()
+        video.hide()
         super.onPause()
     }
 
     override fun onDestroy() {
+        instances--
         unregisterReceiver(displayEvents)
         video.dispose()
         super.onDestroy()
@@ -193,7 +202,7 @@ class LockPlayerActivity : Activity() {
 
     private fun releaseSession() {
         handler.removeCallbacks(tick)
-        video.stop()
+        video.hide()
         session?.unregisterCallback(callback)
         session = null
         playback = null

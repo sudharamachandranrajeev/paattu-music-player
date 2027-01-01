@@ -11,7 +11,7 @@ import 'package:paattu/src/update.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('1.2.0 files survive upgrade, edits, Android installer handoff and restart', () async {
+  test('1.3.1 files survive upgrade, edits, Android installer handoff and restart', () async {
     final dir = await Directory.systemTemp.createTemp('paattu-upgrade-');
     addTearDown(() => dir.delete(recursive: true));
     final library = File('${dir.path}/library.json');
@@ -28,7 +28,8 @@ void main() {
     }''');
     await settings.writeAsString('''{
       "theme":"porcelain","discoverHome":false,"nowPlayingStyle":"scene","lockPlayer":"silver",
-      "coverColors":false,"balanceVolume":false,"learnFromSkips":false,"otherPreference":"keep"
+      "autoCassette":false,"cassetteVideo":false,"coverColors":false,
+      "balanceVolume":false,"learnFromSkips":false,"otherPreference":"keep"
     }''');
     await history.writeAsString('''{
       "version":1,"plays":[{"id":"a","at":1700000000,"heard":8,"length":200},
@@ -69,7 +70,7 @@ void main() {
       handedOff = true;
       return true;
     });
-    final updater = UpdateManager(currentVersion: '1.3.1', dir: dir, os: 'android');
+    final updater = UpdateManager(currentVersion: '1.4.0', dir: dir, os: 'android');
     final apk = File('${dir.path}/mock.apk');
     // Block the atomic temporary file without relying on permissions or a full disk.
     final obstruction = await Directory('${settings.path}.$pid.tmp').create();
@@ -90,6 +91,7 @@ void main() {
     expect(options.nowPlayingStyle, NowPlayingStyle.scene);
     expect(options.lockPlayer, 'silver');
     expect(options.autoCassette, isFalse);
+    expect(options.cassetteVideo, isFalse);
     expect(options.coverColors, isFalse);
     expect(options.balanceVolume, isFalse);
     expect(options.learnFromSkips, isFalse);

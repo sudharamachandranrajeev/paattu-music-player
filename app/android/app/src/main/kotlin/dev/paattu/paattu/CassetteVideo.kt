@@ -16,11 +16,12 @@ import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 
-/** The lock screen only borrows an already resolved picture while visible.
+/** The lock screen requests a picture only while visible.
  * Unsupported phones, reduced motion and any failure leave the cover visible.
  * All callbacks and method channel offers run on the main thread. */
 internal class CassetteVideo(private val context: Context) {
     companion object {
+        var request: ((String?) -> Unit)? = null
         private var offered: CassetteVideoSource? = null
         fun offer(arguments: Any?) {
             offered = CassetteVideoSource.from(arguments)
@@ -34,6 +35,19 @@ internal class CassetteVideo(private val context: Context) {
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val handler = Handler(Looper.getMainLooper())
     private var current: CassetteVideoSource? = null
+    private var requested: String? = null
+    private fun demand(key: String?) {
+        if (requested == key) return
+        requested = key
+        offered = null
+        stop()
+        try { request?.invoke(key) } catch (_: RuntimeException) { /* Engine detached. */ }
+    }
+
+    fun hide() {
+        demand(null)
+        stop()
+    }
     private var failed: CassetteVideoSource? = null
     private var player: MediaPlayer? = null
     private var disposed = false
@@ -44,6 +58,8 @@ internal class CassetteVideo(private val context: Context) {
 
     fun update(trackId: String?, positionMs: Long, playing: Boolean, motion: Boolean) {
         if (disposed || Build.VERSION.SDK_INT < 31) return
+        demand(trackId?.takeIf { playing && motion && power.isInteractive &&
+            layer.isShown && layer.isHardwareAccelerated })
         val source = offered
         if (source == null || !source.accepts(trackId, playing, motion, power.isInteractive) ||
             !layer.isShown || !layer.isHardwareAccelerated) {
@@ -189,7 +205,7 @@ internal class CassetteVideo(private val context: Context) {
 
     fun dispose() {
         disposed = true
-        stop()
+        hide()
         failed = null
     }
 }

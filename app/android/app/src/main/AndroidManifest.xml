@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Optional Android special access for starting the locked player from
+         background playback. No overlay windows are created. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <!-- Wi-Fi kept awake while music plays with the screen off, and asking to
          be left out of battery optimisation (phones that stop background apps). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>

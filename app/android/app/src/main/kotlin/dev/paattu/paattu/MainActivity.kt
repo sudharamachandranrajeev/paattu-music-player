@@ -33,7 +33,7 @@ import java.nio.ByteOrder
 
 // audio_service keeps playing in the background with a media notification.
 class MainActivity : AudioServiceActivity() {
-    private val cassetteGate = CassetteGate()
+    private val cassetteGate get() = CassetteBridge.gate
     private val interactive get() = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -61,7 +61,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onPause() {
         // Android can pause the foreground activity before screen-off delivery.
-        // Never try to open anything after pause, from a service or at wake.
+        // Background wakes use the separate special-access check.
         maybeOpenCassette()
         cassetteGate.leave()
         unregisterReceiver(screenOff)
@@ -87,14 +87,21 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         // A TV (lib/src/device.dart): its UI mode, or a box that says it has
         // the TV launcher.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paattu.paattu/device")
-            .setMethodCallHandler { call, result ->
-                if (call.method == "cassetteVideo") {
-                    CassetteVideo.offer(call.arguments)
-                    result.success(null)
-                } else if (call.method == "autoCassette") {
-                    cassetteGate.theme = call.arguments as? String
-                    result.success(null)
+        val device = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paattu.paattu/device")
+        if (!flutterEngine.plugins.has(CassetteBridge::class.java)) {
+            flutterEngine.plugins.add(CassetteBridge())
+        }
+        device.setMethodCallHandler { call, result ->
+                if (call.method == "cassetteAccess") {
+                    result.success(Settings.canDrawOverlays(this))
+                } else if (call.method == "openCassetteAccess") {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")))
+                        result.success(true)
+                    } catch (_: RuntimeException) {
+                        result.success(false)
+                    }
                 } else if (call.method == "cassette") {
                     cassetteGate.leave()
                     val theme = if (call.arguments == "silver") "silver" else "graphite"

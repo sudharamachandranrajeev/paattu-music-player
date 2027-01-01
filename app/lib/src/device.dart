@@ -10,15 +10,31 @@ import 'package:flutter/services.dart';
 import 'log.dart';
 
 const _channel = MethodChannel('dev.paattu.paattu/device');
+const _cassette = MethodChannel('dev.paattu.paattu/cassette');
+
+Future<bool> cassetteAccess({bool open = false}) async {
+  if (!Platform.isAndroid || onTv) return false;
+  try {
+    return await _channel.invokeMethod<bool>(open ? 'openCassetteAccess' : 'cassetteAccess') ?? false;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Whether Paattu runs on a TV (Android TV, Google TV, a TV box).
 bool onTv = false;
+
+void listenForCassette(void Function(String?)? listener) {
+  _cassette.setMethodCallHandler(listener == null ? null : (call) async {
+    if (call.method == 'visibleCassette') listener(call.arguments as String?);
+  });
+}
 
 /// Keep stream details inside the current process. Never print the URL or headers.
 Future<void> offerCassetteVideo(Map<String, Object>? source) async {
   if (!Platform.isAndroid || onTv) return;
   try {
-    await _channel.invokeMethod<void>('cassetteVideo', source);
+    await _cassette.invokeMethod<void>('cassetteVideo', source);
   } on PlatformException {
     problemLog.warn('Cassette video unavailable');
   } on MissingPluginException {
@@ -29,7 +45,7 @@ Future<void> offerCassetteVideo(Map<String, Object>? source) async {
 Future<void> setAutomaticCassette(String theme) async {
   if (!Platform.isAndroid || onTv) return;
   try {
-    await _channel.invokeMethod<void>('autoCassette', theme);
+    await _cassette.invokeMethod<void>('autoCassette', theme);
   } on PlatformException catch (error) {
     problemLog.warn('Automatic cassette: ${error.code}');
   } on MissingPluginException {

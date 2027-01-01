@@ -12,24 +12,25 @@ phones=(dist/*-android.apk)
 apk=${phones[0]}
 # Exercise Android's real signature and package replacement checks before
 # publishing. Never uninstall or clear data if replacement is refused.
-if [[ ${GITHUB_REF:-} == refs/tags/v1.3.1 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.4.0 ]]; then
   previous=$(mktemp --suffix=.apk)
   curl --fail --location --retry 3 --output "$previous" \
-    https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.2.0/Paattu-1.2.0-android.apk
-  echo "f59daef3f4fa445059eede9656ced77522d7358723b035d595c4b25626b8ae0d  $previous" | sha256sum --check -
+    https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.3.1/Paattu-1.3.1-android.apk
+  echo "7bdc43cbfca3eee7ca25461fff3e4149955d5fb42922cf92854326d5b47172c5  $previous" | sha256sum --check -
   adb install "$previous"
   rm "$previous"
-  # Starting 1.2.0 here leaves Android's first-run battery prompt above
-  # the replacement. Verify the installed package without launching it.
-  details=$(adb shell dumpsys package dev.paattu.paattu)
-  grep -Eq 'versionCode=10200([[:space:]]|$)' <<< "$details"
-  echo "Verified official Paattu 1.2.0 installed (build 10200)"
-fi
-adb install -r "$apk"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.3.1 ]]; then
   details=$(adb shell dumpsys package dev.paattu.paattu)
   grep -Eq 'versionCode=10301([[:space:]]|$)' <<< "$details"
-  echo "Verified in-place replacement of official Paattu 1.2.0 with build 10301"
+  echo "Verified official Paattu 1.3.1 installed (build 10301)"
+  python3 .github/android-fixture.py seed
+  adb shell pm grant dev.paattu.paattu android.permission.POST_NOTIFICATIONS
+fi
+adb install -r "$apk"
+if [[ ${GITHUB_REF:-} == refs/tags/v1.4.0 ]]; then
+  details=$(adb shell dumpsys package dev.paattu.paattu)
+  grep -Eq 'versionCode=10400([[:space:]]|$)' <<< "$details"
+  echo "Verified in-place replacement of official Paattu 1.3.1 with build 10400"
+  python3 .github/android-fixture.py verify
 fi
 adb logcat -c
 adb shell am start -W -n dev.paattu.paattu/.MainActivity
@@ -58,3 +59,6 @@ if grep -qE 'must specify an icon resource id|Resources[$]NotFoundException' "$o
 fi
 grep -E ' flutter ' "$out/logcat.txt" | tail -20 || true
 echo "Paattu is up on the emulator"
+if [[ ${GITHUB_REF:-} == refs/tags/v1.4.0 ]]; then
+  python3 .github/android-fixture.py verify
+fi

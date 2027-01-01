@@ -150,7 +150,8 @@ void main() {
       await settings.file.writeAsString('{"theme":"paattu"}');
       await next.load();
       expect(next.discoverHome, isFalse);
-      expect(next.lockPlayer, 'system');
+      expect(next.lockPlayer, 'graphite');
+      expect(next.autoCassette, isTrue);
       expect(next.nowPlayingStyle, NowPlayingStyle.cover);
     });
 
