@@ -15,6 +15,35 @@ import 'package:paattu/src/sources/sources.dart';
 import 'package:paattu/src/util.dart';
 
 void main() {
+  test('late connectivity or radio results cannot skip a new selection', () async {
+    for (final stopDuringRadio in [false, true]) {
+      final network = Completer<bool>();
+      final radio = Completer<void>();
+      final entered = Completer<void>();
+      var current = true;
+      final pending = recoverQueue(
+        current: () => current,
+        online: () => network.future,
+        playKept: () async => fail('must not switch to offline playback'),
+        extend: () {
+          entered.complete();
+          return radio.future;
+        },
+      );
+      if (stopDuringRadio) {
+        network.complete(true);
+        await entered.future;
+        current = false;
+        radio.complete();
+      } else {
+        current = false;
+        network.complete(false);
+      }
+      expect(await pending, isTrue);
+      expect(entered.isCompleted, stopDuringRadio);
+    }
+  });
+
   group('sameSong', () {
     final youtube = {'title': 'Malare', 'movie': 'Premam', 'duration': 318, 'site': 'youtube'};
 
@@ -93,6 +122,37 @@ void main() {
     });
 
     tearDown(() => dir.deleteSync(recursive: true));
+
+    test('song balancing and listening preferences persist across restarts', () async {
+      expect(settings.balanceVolume, isTrue);
+      expect(settings.learnFromSkips, isTrue);
+      settings.balanceVolume = false;
+      settings.learnFromSkips = false;
+      await settings.flush();
+      final reopened = Settings(settings.file);
+      await reopened.load();
+      expect(reopened.balanceVolume, isFalse);
+      expect(reopened.learnFromSkips, isFalse);
+    });
+
+    test('new home, player and cassette choices survive a restart and upgrades keep Classic', () async {
+      expect(settings.discoverHome, isTrue);
+      settings.nowPlayingStyle = NowPlayingStyle.scene;
+      settings.themeId = 'porcelain';
+      settings.lockPlayer = 'silver';
+      await settings.flush();
+      final next = Settings(settings.file);
+      await next.load();
+      expect(next.discoverHome, isTrue);
+      expect(next.lockPlayer, 'silver');
+      expect(next.theme.id, 'porcelain');
+      expect(next.nowPlayingStyle, NowPlayingStyle.scene);
+      await settings.file.writeAsString('{"theme":"paattu"}');
+      await next.load();
+      expect(next.discoverHome, isFalse);
+      expect(next.lockPlayer, 'system');
+      expect(next.nowPlayingStyle, NowPlayingStyle.cover);
+    });
 
     test('YouTube unless chosen', () {
       expect(settings.musicFrom, 'youtube');

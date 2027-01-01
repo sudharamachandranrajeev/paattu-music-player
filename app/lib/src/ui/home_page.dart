@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../library.dart';
 import '../offline.dart' show formatBytes;
 import '../util.dart';
+import 'discover_home.dart';
 import 'glass.dart';
 import 'library_page.dart';
 import 'made_page.dart';
@@ -49,7 +50,26 @@ class HomePage extends StatelessWidget {
               const SizedBox(width: 16),
             ],
           ),
-          body: ListView(
+          body: app.settings.discoverHome
+              ? DiscoverHome(
+                  app: app,
+                  onSearch: onSearch,
+                  key: ValueKey((app.settings.learnFromSkips, app.settings.chartLanguages.join(','), app.settings.saveData)),
+                  more: [
+                    const SectionHeader('Mixes'),
+                    _Mixes(app: app),
+                    const SectionHeader('Charts'),
+                    const ChartsShelf(),
+                    _Offline(app: app),
+                    ListTile(
+                      leading: const Icon(Icons.insights),
+                      title: const Text('Your music in numbers'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StatsPage())),
+                    ),
+                  ],
+                )
+              : ListView(
             padding: const EdgeInsets.only(bottom: 24),
             children: [
               _Hero(app: app, onSearch: onSearch),

@@ -40,7 +40,15 @@ class MainActivity : AudioServiceActivity() {
         // the TV launcher.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paattu.paattu/device")
             .setMethodCallHandler { call, result ->
-                if (call.method == "isTv") {
+                if (call.method == "cassette") {
+                    val theme = if (call.arguments == "silver") "silver" else "graphite"
+                    try {
+                        startActivity(Intent(this, LockPlayerActivity::class.java).putExtra("theme", theme))
+                        result.success(null)
+                    } catch (error: RuntimeException) {
+                        result.error("cassette", "Unable to open player", null)
+                    }
+                } else if (call.method == "isTv") {
                     val mode = (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType
                     result.success(mode == Configuration.UI_MODE_TYPE_TELEVISION ||
                         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))

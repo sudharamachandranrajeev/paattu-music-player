@@ -17,10 +17,21 @@ import 'package:media_kit/media_kit.dart';
 
 import '../log.dart';
 
+/// Attenuate only. Without provider metadata, target -12 dBFS for loud
+/// passages, or reserve 6 dB of headroom until a measurement is available.
+double trackGain(double? loudnessDb, double? measuredDb) {
+  final excess = loudnessDb != null && loudnessDb.isFinite
+      ? loudnessDb
+      : measuredDb != null && measuredDb.isFinite ? measuredDb + 12 : 6.0;
+  return pow(10, -excess.clamp(0.0, 18.0) / 20).toDouble();
+}
+
 /// How loud the song is and how hard its beats hit, [fps] times a second,
 /// each 0 (quiet, nothing) to 1.
 class Rhythm {
-  const Rhythm(this.level, this.punch);
+  const Rhythm(this.level, this.punch, [this.loudDb]);
+
+  final double? loudDb;
 
   /// Frames a second.
   static const fps = 50;
@@ -49,13 +60,14 @@ class Rhythm {
     return most / 255;
   }
 
-  static const _version = 1;
+  static const _version = 2;
 
-  /// Kept as: version, frame count (4 bytes), the levels, the punches.
+  /// Version, frame count, loud passage level, levels and punches.
   Uint8List toBytes() {
     final out = BytesBuilder(copy: false)
       ..addByte(_version)
       ..add((ByteData(4)..setUint32(0, length)).buffer.asUint8List())
+      ..add((ByteData(4)..setFloat32(0, loudDb ?? double.nan)).buffer.asUint8List())
       ..add(level)
       ..add(punch);
     return out.takeBytes();
@@ -65,8 +77,10 @@ class Rhythm {
   static Rhythm? fromBytes(Uint8List bytes) {
     if (bytes.length < 5 || bytes[0] != _version) return null;
     final n = ByteData.sublistView(bytes, 1, 5).getUint32(0);
-    if (bytes.length != 5 + 2 * n) return null;
-    return Rhythm(Uint8List.sublistView(bytes, 5, 5 + n), Uint8List.sublistView(bytes, 5 + n));
+    if (bytes.length != 9 + 2 * n) return null;
+    final db = ByteData.sublistView(bytes, 5, 9).getFloat32(0);
+    return Rhythm(Uint8List.sublistView(bytes, 9, 9 + n), Uint8List.sublistView(bytes, 9 + n),
+        db.isFinite ? db : null);
   }
 }
 
@@ -116,7 +130,7 @@ Rhythm analyse(Int16List pcm, int rate) {
       punch[f] = (sqrt((rises[f] / sharp).clamp(0.0, 1.0)) * gate * 255).round();
     }
   }
-  return Rhythm(level, punch);
+  return Rhythm(level, punch, top);
 }
 
 double _decibels(double meanSquare) => 10 * log(meanSquare + 1e-10) / ln10;
@@ -142,6 +156,7 @@ class RhythmFinder {
   static const _android = MethodChannel('dev.paattu.paattu/rhythm');
 
   final _known = <String, Rhythm>{};
+  double? knownLevel(String key) => _known[key]?.loudDb;
   final _jobs = <String, Future<Rhythm?>>{};
   Future<void> _queue = Future.value();
   bool _trimmed = false;

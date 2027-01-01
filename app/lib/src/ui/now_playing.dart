@@ -29,6 +29,8 @@ import 'title_bar.dart';
 import 'video_background.dart';
 import 'widgets.dart';
 
+part 'scene_player.dart';
+
 void openNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
       pageBuilder: (_, _, _) => const NowPlayingPage(),
       transitionsBuilder: (_, animation, _, child) => SlideTransition(
@@ -217,6 +219,7 @@ class NowPlayingPage extends StatelessWidget {
     final theme = Theme.of(context);
     final settings = app.settings;
     final style = settings.nowPlayingStyle;
+    if (style == NowPlayingStyle.scene && !settings.videoMode) return ScenePlayer(app: app, track: track);
     final wide = MediaQuery.sizeOf(context).width > 760;
     final bar = SizedBox(
       height: _barHeight,
@@ -258,7 +261,7 @@ class NowPlayingPage extends StatelessWidget {
           ));
     final shownCard = switch (style) {
       // The cover stays, with the video playing behind it.
-      NowPlayingStyle.cover => cover,
+      NowPlayingStyle.cover || NowPlayingStyle.scene => cover,
       // The cover makes way for the video while it plays.
       NowPlayingStyle.video => ValueListenableBuilder<bool>(
           valueListenable: songVideoShown,

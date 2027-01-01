@@ -21,6 +21,42 @@ void main() {
         for (final MapEntry(:key, :value) in asJson(raw).entries) key: (value as num).toDouble(),
       };
 
+  test('early skips combine across uploads and a full replay forgives them', () {
+    Json play(String id, int heard) => {'id': id, 'at': epochSeconds(now), 'heard': heard, 'length': 300};
+    final recent = [play('audio', 45), play('video', 90), play('other', 255)];
+    String identity(String id) => id == 'other' ? id : 'same';
+    final avoid = skippedOften(recent, now, keyOf: identity);
+    expect(avoid, {'same', 'audio', 'video'});
+    expect(interleaveSongs([[{'id': 'video', 'title': 'Changed title'}]], avoid: avoid), isEmpty);
+    final summary = mostSkipped(recent, now, identity).single;
+    expect(summary.skips, 2);
+    expect(summary.average, closeTo(0.225, 0.001));
+    expect(listeningWeight(recent.first), lessThan(listeningWeight(recent[1])));
+    expect(listeningWeight(recent.last), greaterThan(0));
+    expect(listenedFraction(play('audio', 400)), 1);
+    expect(listenedFraction({'heard': 31}), isNull);
+    expect(skippedOften([...recent, play('video', 290)], now, keyOf: identity), isEmpty);
+    expect(skippedOften(recent, now, byFraction: false), isEmpty);
+  });
+
+  test('related songs favour completed listens over repeated 45-second skips', () {
+    Json song(String id, String artist) => {'id': id, 'title': id, 'credits': [artist]};
+    final songs = {'a': song('a', 'First'), 'b': song('b', 'Second')};
+    final recent = [
+      for (var i = 0; i < 3; i++)
+        for (final id in songs.keys)
+          {'id': id, 'heard': id == 'a' ? 45 : 295, 'length': 300, 'at': epochSeconds(now)},
+    ];
+    final prefs = SongPreferences(recent, (id) => songs[id], now);
+    final choices = [song('one', 'First'), song('two', 'Second')];
+    expect(ids(prefs.related({}, choices)), ['two', 'one']);
+    expect(prefs.affinity.rank(songs['a']!).$1, isNot(0));
+    expect(prefs.affinity.rank(songs['b']!).$1, 0);
+    final cold = SongPreferences([], (_) => null, now);
+    expect(ids(cold.related({}, choices)), ['one', 'two']);
+    expect(ids(cold.related(songs['b']!, choices)), ['two', 'one']);
+  });
+
   test('a song played to the end', () {
     for (final c in asList(cases['fullyPlayed']).map(asJson)) {
       expect(fullyPlayed(asJson(c['play'])), c['full'], reason: '$c');

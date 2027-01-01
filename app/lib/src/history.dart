@@ -185,7 +185,11 @@ class History extends ChangeNotifier {
     _changed();
   }
 
+  int _resetCount = 0;
+  int get resetCount => _resetCount;
+
   void clear() {
+    _resetCount++;
     // Where ListenBrainz sync got to stays: those plays were sent already.
     final kept = data['listenbrainz'];
     data = _empty();
@@ -260,15 +264,50 @@ List<(Json, Json)> _mergeInto(
   return added;
 }
 
-/// How much each song was liked lately: every counted play within [days],
-/// worth less the older it is (half as much every [halfLife] days), less half
-/// a play for every quick skip. Keyed by song (songKey), so a song's video
+/// Fraction actually heard, independent of the threshold used for play counts.
+double? listenedFraction(Json play) {
+  final length = toInt(play['length']) ?? 0;
+  if (length <= 0 || play['removed'] == true) return null;
+  return ((toInt(play['heard']) ?? 0) / length).clamp(0.0, 1.0);
+}
+
+/// Halfway is neutral. Near-complete listens earn full credit.
+double listeningWeight(Json play) {
+  if (play['removed'] == true) return -1;
+  final fraction = listenedFraction(play);
+  if (fraction == null) return counted(play) ? 1 : -0.5;
+  return ((fraction - 0.5) * 2.5).clamp(-1.0, 1.0);
+}
+
+typedef SkipSummary = ({String id, int skips, double average});
+
+/// Early exits by song, grouped across uploads. Queue removals aren't listens.
+List<SkipSummary> mostSkipped(List<Json> plays, DateTime now, String Function(String) keyOf) {
+  final since = epochSeconds(now) - 30 * 86400;
+  final groups = <String, SkipSummary>{};
+  for (final play in plays) {
+    final fraction = listenedFraction(play);
+    if (fraction == null || fraction >= 0.5 || (toInt(play['at']) ?? 0) < since) continue;
+    final id = asString(play['id']);
+    final key = keyOf(id);
+    final prior = groups[key];
+    final n = prior?.skips ?? 0;
+    groups[key] = (id: id, skips: n + 1, average: ((prior?.average ?? 0) * n + fraction) / (n + 1));
+  }
+  return groups.values.toList()..sort((a, b) {
+    final byCount = b.skips.compareTo(a.skips);
+    return byCount != 0 ? byCount : a.average.compareTo(b.average);
+  });
+}
+
+/// Recent preferences decay by half every [halfLife] days. A song's video
 /// and audio uploads count together; [ids] maps each key to its latest id.
 ({Map<String, double> score, Map<String, String> ids, Map<String, int> count}) liking(
   List<Json> plays, {
   required DateTime now,
   int days = 30,
   double halfLife = 7,
+  bool byFraction = true,
   String Function(String id)? keyOf,
 }) {
   final score = <String, double>{};
@@ -282,7 +321,11 @@ List<(Json, Json)> _mergeInto(
     final key = keyOf?.call(id) ?? id;
     ids[key] = id;
     final age = (epochSeconds(now) - at) / 86400;
-    if (counted(play)) {
+    if (byFraction) {
+      final weight = listeningWeight(play);
+      score[key] = (score[key] ?? 0) + weight * pow(0.5, age / halfLife);
+      if (weight > 0) count[key] = (count[key] ?? 0) + 1;
+    } else if (counted(play)) {
       score[key] = (score[key] ?? 0) + pow(0.5, age / halfLife).toDouble();
       count[key] = (count[key] ?? 0) + 1;
     } else {
@@ -323,7 +366,7 @@ List<String> features(Json song) => [
 /// stopped short is worth a quarter), each worth less the older it is. [plays]
 /// can be History.signals.
 Map<String, double> taste(List<Json> plays, Json? Function(String id) track,
-    {required DateTime now, int days = 90, double halfLife = 30}) {
+    {required DateTime now, int days = 90, double halfLife = 30, bool byFraction = false}) {
   final likes = <String, double>{};
   final since = epochSeconds(now) - days * 86400;
   for (final play in plays) {
@@ -331,7 +374,9 @@ Map<String, double> taste(List<Json> plays, Json? Function(String id) track,
     final song = at >= since ? track(asString(play['id'])) : null;
     if (song == null) continue;
     final worth = pow(0.5, (epochSeconds(now) - at) / 86400 / halfLife).toDouble();
-    final value = play['removed'] == true
+    final value = byFraction
+        ? listeningWeight(play) * worth
+        : play['removed'] == true
         ? -worth
         : fullyPlayed(play)
         ? worth
@@ -374,8 +419,9 @@ Map<String, int> removals(List<Json> plays, Json? Function(String id) track, {re
 typedef TasteRank = ({String feature, double score, int removed, bool shunned});
 
 /// Your taste as the radio sees it, best liked first.
-List<TasteRank> tasteRanking(List<Json> plays, Json? Function(String id) track, {required DateTime now}) {
-  final likes = taste(plays, track, now: now);
+List<TasteRank> tasteRanking(List<Json> plays, Json? Function(String id) track,
+    {required DateTime now, bool byFraction = false}) {
+  final likes = taste(plays, track, now: now, byFraction: byFraction);
   final taken = removals(plays, track, now: now);
   final shun = shunned(plays, track, likes, now: now);
   return [

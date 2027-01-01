@@ -168,6 +168,14 @@ class SettingsPage extends StatelessWidget {
             const SectionHeader('Playback'),
             GlassGroup(
               children: [
+                if (theme.platform == TargetPlatform.android)
+                  SwitchListTile(
+                    secondary: const Icon(Icons.volume_down_outlined),
+                    title: const Text('Balance song volume'),
+                    subtitle: const Text('Turn down louder songs as tracks change'),
+                    value: settings.balanceVolume,
+                    onChanged: (on) => settings.balanceVolume = on,
+                  ),
                 ListTile(
                   leading: const Icon(Icons.compare_arrows),
                   title: const Text('Crossfade'),
@@ -191,10 +199,17 @@ class SettingsPage extends StatelessWidget {
                   value: settings.autoRadio,
                   onChanged: (on) => settings.autoRadio = on,
                 ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.tune),
+                  title: const Text('Learn from listening time'),
+                  subtitle: const Text('Use how much of each song you hear to refine radio and mixes'),
+                  value: settings.learnFromSkips,
+                  onChanged: (on) => settings.learnFromSkips = on,
+                ),
                 ListTile(
                   leading: const Icon(Icons.insights),
                   title: const Text('What the radio learned'),
-                  subtitle: const Text('The singers, composers and films it plays more and less of'),
+                  subtitle: const Text('Your most skipped songs, singers, composers and films'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () =>
                       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TastePage())),
@@ -240,6 +255,40 @@ class SettingsPage extends StatelessWidget {
                 ),
               ],
             ),
+            const SectionHeader('Home layout'),
+            GlassGroup(children: [
+              for (final discover in [true, false])
+                ListTile(
+                  leading: Icon(discover ? Icons.explore_outlined : Icons.dashboard_outlined),
+                  title: Text(discover ? 'Discover' : 'Classic'),
+                  subtitle: Text(discover ? 'Personal picks, new finds and fresh releases' : 'Mixes, charts and your playlists'),
+                  trailing: Icon(settings.discoverHome == discover ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                  onTap: () => settings.discoverHome = discover,
+                ),
+            ]),
+            if (Platform.isAndroid && !onTv) ...[
+              const SectionHeader('Lock screen player'),
+              GlassGroup(children: [
+                const ListTile(
+                  title: Text('Android controls are always available'),
+                  subtitle: Text('Open a cassette before locking. Anyone holding the phone can see the song and control playback until you close it.'),
+                ),
+                for (final (id, label) in const [('system', 'Android only'), ('graphite', 'Graphite cassette'), ('silver', 'Silver cassette')])
+                  ListTile(
+                    leading: Icon(id == 'system' ? Icons.lock_outline : Icons.album_outlined),
+                    title: Text(label),
+                    trailing: Icon(settings.lockPlayer == id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                    onTap: () => settings.lockPlayer = id,
+                  ),
+                if (settings.lockPlayer != 'system')
+                  ListTile(
+                    leading: const Icon(Icons.play_circle_outline),
+                    title: const Text('Open cassette player'),
+                    subtitle: const Text('Also in the current song’s More menu'),
+                    onTap: () => openCassette(app),
+                  ),
+              ]),
+            ],
             const SectionHeader('Now Playing'),
             GlassGroup(
               children: [
@@ -267,6 +316,7 @@ class SettingsPage extends StatelessWidget {
                       NowPlayingStyle.video => Icons.movie_outlined,
                       NowPlayingStyle.full => Icons.panorama_outlined,
                       NowPlayingStyle.record => Icons.album_outlined,
+                      NowPlayingStyle.scene => Icons.landscape_outlined,
                     }),
                     onTap: () => settings.nowPlayingStyle = style,
                   ),

@@ -1,6 +1,9 @@
 // Pieces the pages share: cover art, song rows, the song menu, pickers.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
@@ -230,6 +233,18 @@ class FavouriteButton extends StatelessWidget {
       });
 }
 
+Future<void> openCassette(AppState app) async {
+  if (app.player.current.value == null) {
+    app.toast('Play a song first');
+    return;
+  }
+  try {
+    await const MethodChannel('dev.paattu.paattu/device').invokeMethod<void>('cassette', app.settings.lockPlayer);
+  } catch (_) {
+    app.toast('The cassette player could not open');
+  }
+}
+
 /// The song menu: play, queue, heart, save, add to a playlist, open.
 Future<void> showTrackMenu(BuildContext context, Json track, {String? playlistId}) {
   final app = Paattu.of(context);
@@ -253,6 +268,16 @@ Future<void> showTrackMenu(BuildContext context, Json track, {String? playlistId
               subtitle: Text([trackSubtitle(track), siteName(trackSite(track))].where((s) => s.isNotEmpty).join(' · ')),
             ),
             const Divider(height: 1),
+            if (Platform.isAndroid && app.settings.lockPlayer != 'system' &&
+                trackId(app.player.current.value ?? const {}) == id)
+              ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Open cassette player'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  openCassette(app);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.play_arrow),
               title: const Text('Play now'),

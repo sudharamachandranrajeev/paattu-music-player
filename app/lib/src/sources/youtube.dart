@@ -555,7 +555,10 @@ ResolvedStream bestAudio(Json response, {String agent = _visionAgent, bool? andr
   final bits = toInt(best['averageBitrate']) ?? toInt(best['bitrate']) ?? 0;
   // Links last about six hours; stop using one well before that.
   final seconds = toInt(streaming['expiresInSeconds']) ?? 21600;
+  final config = asJson(asJson(response['playerConfig'])['audioConfig']);
+  final db = double.tryParse('${config['loudnessDb']}');
   return ResolvedStream(Uri.parse(asString(best['url'])),
+      loudnessDb: db != null && db.isFinite ? db : null,
       codec: codec,
       kbps: (bits / 1000).round(),
       headers: streamHeaders(agent, android: android),

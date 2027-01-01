@@ -19,6 +19,7 @@ OfflineEntry _song(String key, String file, int bytes, {DateTime? used, int play
       plays: plays,
       codec: 'opus',
       kbps: 160,
+      loudnessDb: 5.6,
       track: <String, dynamic>{
         'id': key.split(':').last,
         'site': key.split(':').first,
@@ -97,6 +98,7 @@ void main() {
     expect(stream.uri.toFilePath(), endsWith('Vijay Yesudas - Malare.webm'));
     expect(stream.label, 'Opus · 160 kbps');
     expect(stream.fresh, isTrue);
+    expect(stream.loudnessDb, 5.6);
     expect(offline.file('youtube:hvqnG6VjqV0')?.path, stream.uri.toFilePath());
   });
 

@@ -27,6 +27,18 @@ Int16List kicks(double seconds, {double every = 0.5}) {
 }
 
 void main() {
+  test('level matching only attenuates, including unknown and invalid levels', () {
+    expect(trackGain(6, null), closeTo(0.501, 0.001));
+    expect(trackGain(-4, null), 1);
+    expect(trackGain(double.nan, null), closeTo(0.501, 0.001));
+    expect(trackGain(null, -6), closeTo(0.501, 0.001));
+    expect(trackGain(null, -20), 1);
+    final loud = analyse(kicks(3), rate);
+    final softer = analyse(Int16List.fromList(kicks(3).map((v) => v ~/ 2).toList()), rate);
+    expect(loud.loudDb! - softer.loudDb!, closeTo(6.02, 0.02));
+    expect(Rhythm.fromBytes(loud.toBytes())!.loudDb, closeTo(loud.loudDb!, 0.001));
+  });
+
   test('beats where the kick hits, nothing between', () {
     final rhythm = analyse(kicks(10), rate);
     expect(rhythm.length, 500);

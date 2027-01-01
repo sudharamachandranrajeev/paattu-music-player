@@ -37,6 +37,7 @@ class OfflineEntry {
     required this.plays,
     required this.codec,
     required this.kbps,
+    this.loudnessDb,
     required this.track,
   });
 
@@ -49,6 +50,7 @@ class OfflineEntry {
         plays: toInt(json['plays']) ?? 0,
         codec: asString(json['codec']),
         kbps: toInt(json['kbps']),
+        loudnessDb: json['loudnessDb'] is num ? (json['loudnessDb'] as num).toDouble() : null,
         track: asJson(json['track']),
       );
 
@@ -64,6 +66,7 @@ class OfflineEntry {
   final int plays;
   final String codec;
   final int? kbps;
+  final double? loudnessDb;
   final Json track;
 
   String get title => trackTitle(track);
@@ -84,6 +87,7 @@ class OfflineEntry {
         'plays': plays,
         'codec': codec,
         if (kbps != null) 'kbps': kbps,
+        if (loudnessDb != null) 'loudnessDb': loudnessDb,
         'track': track,
       };
 
@@ -96,6 +100,7 @@ class OfflineEntry {
         plays: plays ?? this.plays,
         codec: codec,
         kbps: kbps,
+        loudnessDb: loudnessDb,
         track: track,
       );
 }
@@ -186,7 +191,7 @@ class OfflineLibrary extends ChangeNotifier {
       return null;
     }
     return ResolvedStream(Uri.file(file.path),
-        codec: entry.codec, kbps: entry.kbps, lifetime: const Duration(days: 3650));
+        codec: entry.codec, kbps: entry.kbps, loudnessDb: entry.loudnessDb, lifetime: const Duration(days: 3650));
   }
 
   /// The file a song is kept in, if it is.
@@ -228,6 +233,7 @@ class OfflineLibrary extends ChangeNotifier {
         plays: 0,
         codec: stream.codec,
         kbps: stream.kbps,
+        loudnessDb: stream.loudnessDb,
         track: storedTrack(track),
       );
       await _evict();

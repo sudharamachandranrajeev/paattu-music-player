@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 extension GlassColors on ColorScheme {
   bool get isDark => brightness == Brightness.dark;
+  bool get porcelain => surface == const Color(0xFFE9EDF4);
 
   /// A glass panel's fill.
   Color get glass => isDark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.55);
@@ -24,6 +25,7 @@ class Backdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (scheme.porcelain) return ColoredBox(color: scheme.surface, child: child);
     final glow = scheme.isDark ? 0.34 : 0.16;
     RadialGradient light(Alignment centre, double radius, double alpha) => RadialGradient(
           center: centre,
@@ -81,7 +83,7 @@ class Glass extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final corners = BorderRadius.circular(radius);
     Widget panel = Material(
-      color: color ?? scheme.glass,
+      color: color ?? (scheme.porcelain ? scheme.surface : scheme.glass),
       shape: RoundedRectangleBorder(borderRadius: corners, side: BorderSide(color: scheme.glassEdge)),
       clipBehavior: Clip.antiAlias,
       child: DecoratedBox(
@@ -98,6 +100,18 @@ class Glass extends StatelessWidget {
             : InkWell(onTap: onTap, onLongPress: onLongPress, child: Padding(padding: padding, child: child)),
       ),
     );
+    if (scheme.porcelain && color == null) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: corners,
+          boxShadow: const [
+            BoxShadow(color: Color(0xFFFFFFFF), offset: Offset(-4, -4), blurRadius: 9),
+            BoxShadow(color: Color(0x4091A0BA), offset: Offset(5, 6), blurRadius: 11),
+          ],
+        ),
+        child: panel,
+      );
+    }
     if (blur) {
       panel = ClipRRect(
         borderRadius: corners,

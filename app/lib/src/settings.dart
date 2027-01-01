@@ -226,6 +226,18 @@ const themes = [
     accent: Color(0xFFFF5A1F),
     highlight: Color(0xFFFFC400),
   ),
+  PaattuTheme(
+    'porcelain',
+    'Porcelain',
+    'Raised ceramic controls, soft shadows and cobalt blue',
+    dark: false,
+    background: Color(0xFFE9EDF4),
+    surface: Color(0xFFEFF3FA),
+    foreground: Color(0xFF1D2940),
+    muted: Color(0xFF53627B),
+    accent: Color(0xFF295BC7),
+    highlight: Color(0xFF126E78),
+  ),
 ];
 
 PaattuTheme themeById(String id) => themes.firstWhere((t) => t.id == id, orElse: () => themes.first);
@@ -236,7 +248,8 @@ enum NowPlayingStyle {
   cover('Cover', "The cover with round corners on a blurred copy of itself; the song's video plays blurred behind it"),
   video('Video first', "The cover makes way for the song's video when there is one"),
   full('Full picture', 'The picture fills the top of the screen, sharp, with the video over it'),
-  record('Record', 'The cover on a record that turns while the song plays');
+  record('Record', 'The cover on a record that turns while the song plays'),
+  scene('Horizon', 'A painted landscape with a waveform you can scrub');
 
   const NowPlayingStyle(this.label, this.description);
   final String label;
@@ -263,12 +276,15 @@ class Settings extends ChangeNotifier {
   Settings(this.file);
 
   final File file;
-  Json _data = {};
+  Json _data = {'discoverHome': true};
   Timer? _saveTimer;
 
   Future<void> load() async {
     try {
-      if (await file.exists()) _data = asJson(jsonDecode(await file.readAsString()));
+      if (await file.exists()) {
+        _data = asJson(jsonDecode(await file.readAsString()));
+        _data.putIfAbsent('discoverHome', () => false);
+      }
     } catch (_) {
       await setAside(file);
       _data = {};
@@ -295,6 +311,16 @@ class Settings extends ChangeNotifier {
 
   PaattuTheme get theme => themeById(asString(_data['theme']));
   set themeId(String id) => _set('theme', id);
+
+  bool get discoverHome => _data['discoverHome'] != false;
+  set discoverHome(bool on) => _set('discoverHome', on);
+
+  String get lockPlayer => switch (_data['lockPlayer']) {
+    'graphite' => 'graphite',
+    'silver' => 'silver',
+    _ => 'system',
+  };
+  set lockPlayer(String value) => _set('lockPlayer', value);
 
   /// Where songs come from: one site (YouTube unless chosen otherwise) or
   /// 'all' of them. A song that won't play is still looked for on the others.
@@ -362,6 +388,12 @@ class Settings extends ChangeNotifier {
   /// The bar of what the song is (film, year, singers...) above Up next.
   bool get songInfo => _data['songInfo'] != false;
   set songInfo(bool on) => _set('songInfo', on);
+
+  bool get balanceVolume => _data['balanceVolume'] != false;
+  set balanceVolume(bool on) => _set('balanceVolume', on);
+
+  bool get learnFromSkips => _data['learnFromSkips'] != false;
+  set learnFromSkips(bool on) => _set('learnFromSkips', on);
 
   /// Seconds one song fades into the next (0 for none).
   int get crossfade => (toInt(_data['crossfade']) ?? 3).clamp(0, 12);

@@ -136,6 +136,7 @@ Future<void> main() async {
     ..rhythms = rhythms
     ..radioSongs = SongRadio(
       history,
+      byFraction: () => settings.learnFromSkips,
       favourites: () => library.playlistTracks(favouritesId),
       playlists: () => [
         for (final p in library.ownPlaylists())
@@ -155,6 +156,7 @@ Future<void> main() async {
   void playback() {
     jiosaavnSaveData = settings.saveData;
     player
+      ..balanceVolume = settings.balanceVolume
       ..crossfade = settings.crossfade
       ..autoRadio = settings.autoRadio
       ..cacheAhead = !settings.saveData

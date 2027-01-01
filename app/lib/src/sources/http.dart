@@ -68,7 +68,7 @@ Future<bool> reachable() async {
 /// What the player streams for a song, and how good it is.
 class ResolvedStream {
   ResolvedStream(this.uri,
-      {this.codec = '', this.kbps, this.headers, Duration lifetime = const Duration(minutes: 20)})
+      {this.codec = '', this.kbps, this.headers, this.loudnessDb, Duration lifetime = const Duration(minutes: 20)})
       : expires = DateTime.now().add(lifetime);
 
   final Uri uri;
@@ -76,6 +76,8 @@ class ResolvedStream {
   final Map<String, String>? headers;
   final String codec;
   final int? kbps;
+  /// Decibels above the provider's reference level, when available.
+  final double? loudnessDb;
   final DateTime expires;
 
   bool get fresh => DateTime.now().isBefore(expires);

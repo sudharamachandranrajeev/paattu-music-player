@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../history.dart';
+import '../track.dart';
 import '../util.dart';
 import 'glass.dart';
 import 'widgets.dart';
@@ -25,8 +26,11 @@ class TastePage extends StatelessWidget {
       body: ListenableBuilder(
         listenable: history,
         builder: (context, _) {
-          final ranks = tasteRanking(history.signals, history.track, now: DateTime.now());
-          if (ranks.isEmpty) {
+          final now = DateTime.now();
+          final ranks = tasteRanking(history.signals, history.track,
+              now: now, byFraction: Paattu.of(context).settings.learnFromSkips);
+          final skipped = mostSkipped(history.plays, now, (id) => songIdentity(history.track(id) ?? {'id': id}));
+          if (ranks.isEmpty && skipped.isEmpty) {
             return const EmptyState(
               icon: Icons.radio,
               title: 'Nothing learned yet',
@@ -40,6 +44,17 @@ class TastePage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.only(bottom: 32),
             children: [
+              if (skipped.isNotEmpty) ...[
+                const SectionHeader('Most skipped in the last 30 days'),
+                GlassGroup(children: [
+                  for (final item in skipped.take(10))
+                    ListTile(
+                      title: Text(trackTitle(history.track(item.id) ?? const {})),
+                      subtitle: Text('${plural(item.skips, 'skip')} before halfway · '
+                          '${(item.average * 100).round()}% heard on average when skipped'),
+                    ),
+                ]),
+              ],
               if (left.isNotEmpty) ...[
                 const SectionHeader('Left out of the radio'),
                 GlassGroup(children: [for (final r in left) _RankTile(rank: r, history: history)]),

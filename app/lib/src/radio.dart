@@ -73,16 +73,20 @@ Future<String?> youtubeIdFor(Json track) async {
   return found.where((song) => sameSong(track, song)).map(trackId).firstOrNull;
 }
 
-/// Songs skipped (stopped within half a minute) at least twice in 30 days.
-Set<String> skippedOften(List<Json> plays, DateTime now) {
+/// Repeated early exits in 30 days, forgiven after a near-complete play.
+Set<String> skippedOften(List<Json> plays, DateTime now, {String Function(String)? keyOf, bool byFraction = true}) {
   final since = epochSeconds(now) - 30 * 86400;
-  final skips = <String, int>{};
+  final skips = <String, List<String>>{};
   for (final play in plays) {
-    if ((toInt(play['at']) ?? 0) < since || counted(play)) continue;
+    if ((toInt(play['at']) ?? 0) < since) continue;
     final id = asString(play['id']);
-    skips[id] = (skips[id] ?? 0) + 1;
+    final key = keyOf?.call(id) ?? id;
+    final fraction = byFraction ? listenedFraction(play) : null;
+    if (fraction != null && fraction >= 0.9) skips.remove(key);
+    if (fraction == null ? counted(play) : fraction >= 0.5) continue;
+    (skips[key] ??= []).add(id);
   }
-  return {for (final e in skips.entries) if (e.value >= 2) e.key};
+  return {for (final e in skips.entries) if (e.value.length >= 2) ...{e.key, ...e.value}};
 }
 
 /// Up to [count] of the songs you like most (from topSongs) that share a
@@ -104,8 +108,50 @@ List<Json> withFavourites(List<Json> songs, List<Json> loved) {
   return out;
 }
 
+/// Rank related results within each source page. Keep provider order as the
+/// tie-break and bound the influence of an often-played artist.
+class SongPreferences {
+  SongPreferences(List<Json> plays, Json? Function(String) track, DateTime now,
+      {List<Json> favourites = const [], List<Json> playlists = const [], String Function(Json)? languageOf,
+      this.byFraction = true})
+      : likes = taste(plays, track, now: now, byFraction: byFraction),
+        affinity = Affinity(plays, track, now: now, favourites: favourites, playlists: playlists,
+            languageOf: languageOf, byFraction: byFraction),
+        scores = liking(plays, now: now, byFraction: byFraction,
+            keyOf: (id) => songIdentity(track(id) ?? {'id': id})).score {
+    excluded = shunned(plays, track, likes, now: now);
+  }
+
+  final bool byFraction;
+  final Map<String, double> likes, scores;
+  final Affinity affinity;
+  late final Set<String> excluded;
+
+  List<Json> related(Json seed, List<Json> songs) {
+    if (!byFraction) {
+      return affinity.order(tasteOrder(songs, likes)).where((s) => !features(s).any(excluded.contains)).toList();
+    }
+    final seedFeatures = features(seed).toSet();
+    final seedThemes = themes(seed).toSet();
+    double priority(Json song) {
+      final (tier, strength) = affinity.rank(song);
+      final overlap = features(song).where(seedFeatures.contains).toSet().length;
+      final familiar = (scores[songIdentity(song)] ?? 0).clamp(-2, 2);
+      return 5 * min(2, overlap) + (themes(song).any(seedThemes.contains) ? 2 : 0) +
+          (6 - tier) + min(3, strength) + 5 * fit(song, likes) + 6 * familiar;
+    }
+    final ranked = [
+      for (var i = 0; i < songs.length; i++)
+        if (!features(songs[i]).any(excluded.contains)) (i - priority(songs[i]), i),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+    return [for (final (_, i) in ranked) songs[i]];
+  }
+}
+
 class SongRadio {
-  SongRadio(this.history, {this.favourites, this.playlists, this.languageOf});
+  SongRadio(this.history, {this.favourites, this.playlists, this.languageOf, this.byFraction});
+
+  final bool Function()? byFraction;
 
   final History history;
 
@@ -133,20 +179,20 @@ class SongRadio {
     }
     final now = DateTime.now();
     final plays = history.signals;
+    final learn = byFraction?.call() ?? true;
     String keyOf(String id) => songIdentity(history.track(id) ?? {'id': id});
     final avoid = <String>{
       ..._given,
       for (final song in queue) ...{trackId(song), songIdentity(song)},
       ...heardSince(plays, now.subtract(const Duration(hours: 6)), keyOf: keyOf),
-      ...skippedOften(plays, now),
+      ...skippedOften(plays, now, keyOf: keyOf, byFraction: learn),
       ...turnedDown(plays, keyOf: keyOf),
     };
-    final likes = taste(plays, history.track, now: now);
-    final shun = shunned(plays, history.track, likes, now: now);
-    final affinity = Affinity(
+    final preferences = SongPreferences(
       plays,
       history.track,
-      now: now,
+      now,
+      byFraction: learn,
       favourites: favourites?.call() ?? const [],
       playlists: playlists?.call() ?? const [],
       languageOf: languageOf,
@@ -163,15 +209,15 @@ class SongRadio {
       }
       final page = await musicRadio(_video!, more: _more);
       _more = page.more;
-      final liked = [
-        for (final song in affinity.order(tasteOrder(page.songs, likes)))
-          if (!features(song).any(shun.contains)) song,
-      ];
+      final liked = preferences.related(station, page.songs);
       final fresh = interleaveSongs([liked], avoid: avoid, limit: count - out.length);
       out.addAll(fresh);
       if (fresh.isEmpty || _more == null) _video = null;
     }
-    final top = [for (final t in topSongs(plays, history.track, now: now)) t.song];
+    final top = [
+      for (final t in topSongs(plays, history.track, now: now, byFraction: learn))
+        if (!features(t.song).any(preferences.excluded.contains)) t.song,
+    ];
     out = withFavourites(out, lovedLike(station, top, avoid));
     for (final song in out) {
       _given
@@ -251,10 +297,12 @@ class Affinity {
     int days = 90,
     this.often = 3,
     this.again = 2,
+    bool byFraction = false,
   }) : languageOf = languageOf ?? songLanguage {
     final since = epochSeconds(now) - days * 86400;
     for (final play in plays) {
-      if (play['removed'] == true || (toInt(play['at']) ?? 0) < since || !counted(play)) continue;
+      if (play['removed'] == true || (toInt(play['at']) ?? 0) < since) continue;
+      if (byFraction ? listeningWeight(play) <= 0 : !counted(play)) continue;
       final song = track(asString(play['id']));
       if (song == null) continue;
       final key = songIdentity(song);

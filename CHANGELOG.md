@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 — Discover and Horizon
+
+- Android turns down louder recordings during playback and crossfades. Balance song volume is on by default.
+- Radio and mixes learn from how much of each song you hear. What the radio learned shows frequent skips over the past 30 days.
+- Choose Discover under Home layout for personal picks, similar songs, unheard tracks and releases dated today or this week. Existing listeners keep Classic.
+- Try Porcelain for raised controls and Horizon for a painted Now Playing scene with a seekable waveform.
+- On Android phones, choose Graphite or Silver under Lock screen player. Open the cassette from Settings or the current song's More menu before locking. Anyone holding the phone can see the track and use playback controls while it is open. Close it to return to Android’s usual lock screen.
+
 ## 1.1.0 — Your plays follow you, and channels show their songs again
 
 Which file: the same as before (Android, TV, Windows, Linux). On Omarchy,

@@ -61,9 +61,9 @@ typedef Liked = ({Json song, double score, int count});
 /// The songs played within [days], most liked first (see [liking]); songs
 /// skipped more than played are left out.
 List<Liked> topSongs(List<Json> plays, Json? Function(String id) track,
-    {required DateTime now, int days = 30, double halfLife = 7}) {
+    {required DateTime now, int days = 30, double halfLife = 7, bool byFraction = true}) {
   String keyOf(String id) => songIdentity(track(id) ?? {'id': id});
-  final liked = liking(plays, now: now, days: days, halfLife: halfLife, keyOf: keyOf);
+  final liked = liking(plays, now: now, days: days, halfLife: halfLife, keyOf: keyOf, byFraction: byFraction);
   final out = <Liked>[
     for (final MapEntry(:key, :value) in liked.score.entries)
       if (value > 0)
@@ -145,7 +145,9 @@ Future<List<Json>> describePlaylist(String description, {int size = madeSize}) a
 }
 
 class MadeForYou {
-  MadeForYou(this.history, this.library);
+  MadeForYou(this.history, this.library, {this.byFraction});
+
+  final bool Function()? byFraction;
 
   final History history;
   final Library library;
@@ -168,14 +170,22 @@ class MadeForYou {
   Future<List<Json>> _make(String kind, DateTime now) async {
     final random = Random();
     final plays = history.plays;
-    final top = topSongs(plays, _track, now: now, days: kind == 'weekly' ? 28 : 30);
-    final favourites = library.playlistTracks(favouritesId);
-    final mine = [...favourites, ...library.playlistTracks(savedId)];
+    final learn = byFraction?.call() ?? true;
     final signals = history.signals;
+    String keyOf(String id) => songIdentity(_track(id) ?? {'id': id});
     final skipped = {
-      ...skippedOften(signals, now),
-      ...turnedDown(signals, keyOf: (id) => songIdentity(_track(id) ?? {'id': id})),
+      ...skippedOften(signals, now, keyOf: keyOf, byFraction: learn),
+      ...turnedDown(signals, keyOf: keyOf),
     };
+    final saved = library.playlistTracks(savedId);
+    final favourites = library.playlistTracks(favouritesId);
+    final prefs = SongPreferences(signals, _track, now, byFraction: learn,
+        favourites: favourites, playlists: saved, languageOf: library.playedLanguage);
+    bool allowed(Json s) => !skipped.contains(trackId(s)) && !skipped.contains(songIdentity(s)) &&
+        !features(s).any(prefs.excluded.contains);
+    final top = topSongs(plays, _track, now: now, days: kind == 'weekly' ? 28 : 30, byFraction: learn)
+        .where((t) => allowed(t.song)).toList();
+    final mine = [...favourites, ...saved].where(allowed).toList();
     switch (kind) {
       case 'monthly':
         final most = [...top]..sort((a, b) => b.count != a.count ? b.count.compareTo(a.count) : b.score.compareTo(a.score));
@@ -183,9 +193,9 @@ class MadeForYou {
         final out = interleaveSongs([
           [for (final t in most) t.song],
         ], avoid: avoid, limit: madeSize);
-        out.addAll(interleaveSongs([[...favourites]..shuffle(random)], avoid: avoid, limit: madeSize - out.length));
+        out.addAll(interleaveSongs([favourites.where(allowed).toList()..shuffle(random)], avoid: avoid, limit: madeSize - out.length));
         if (out.length < madeSize) {
-          out.addAll(await _discover(await _seeds(top, mine, random), avoid, madeSize - out.length));
+          out.addAll(await _discover(await _seeds(top, mine, random), prefs, avoid, madeSize - out.length));
         }
         return out;
       case 'weekly':
@@ -194,7 +204,7 @@ class MadeForYou {
           for (final play in plays) ...{asString(play['id']), songIdentity(_track(asString(play['id'])) ?? play)},
           for (final song in mine) ...{trackId(song), songIdentity(song)},
         };
-        return _discover(await _seeds(top, mine, random), avoid, madeSize);
+        return _discover(await _seeds(top, mine, random), prefs, avoid, madeSize);
       default:
         final favouriteIds = {for (final s in favourites) trackId(s)};
         final weights = <String, double>{
@@ -215,7 +225,7 @@ class MadeForYou {
           ...heardSince(plays, now.subtract(const Duration(days: 3)),
               keyOf: (id) => songIdentity(_track(id) ?? {'id': id})),
         };
-        final fresh = await _discover(await _seeds(top, mine, random, from: familiar), avoid, madeSize);
+        final fresh = await _discover(await _seeds(top, mine, random, from: familiar), prefs, avoid, madeSize);
         return dailyMix(familiar, fresh);
     }
   }
@@ -239,7 +249,7 @@ class MadeForYou {
 
   /// Up to [count] songs from the radios of [seeds], taken in turn, leaving
   /// out [avoid] (which grows).
-  Future<List<Json>> _discover(List<Json> seeds, Set<String> avoid, int count) async {
+  Future<List<Json>> _discover(List<Json> seeds, SongPreferences prefs, Set<String> avoid, int count) async {
     final pages = await Future.wait([
       for (final seed in seeds)
         () async {
@@ -252,6 +262,8 @@ class MadeForYou {
         }()
             .catchError((Object _) => <Json>[]),
     ]);
-    return interleaveSongs(pages, avoid: avoid, limit: count);
+    return interleaveSongs([
+      for (var i = 0; i < pages.length; i++) prefs.related(seeds[i], pages[i]),
+    ], avoid: avoid, limit: count);
   }
 }

@@ -135,6 +135,17 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   Sound _sound = const Sound();
   final _random = Random();
   double _volume = 1;
+  bool _balance = true;
+
+  set balanceVolume(bool enabled) {
+    if (_balance == enabled) return;
+    _balance = enabled;
+    if (Platform.isAndroid && !_loading && !_sleepFading && _fadingOut == null && _deck.loaded) {
+      unawaited(_player.setVolume(_level(_deck)));
+    }
+  }
+
+  double _level(_Deck deck) => _volume * (_balance && Platform.isAndroid ? deck.gain : 1);
   final _volumes = BehaviorSubject<double>.seeded(1);
 
   /// Seconds the songs overlap, fading one into the next (0 for none).
@@ -194,6 +205,9 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _shuffle = false;
 
   final _streams = <String, ResolvedStream>{};
+  // A decoder or output failure doesn't establish that the saved file is bad.
+  // Bypass it for automatic retries until the listener chooses a new queue.
+  final _bypassSaved = <String>{};
 
   /// The ways to play the song at [_index] (its stream asked one way, then
   /// another; then the same song on another site) and the one being tried.
@@ -265,9 +279,13 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   // ---------------------------------------------------------------- the queue
 
   /// Play [tracks], starting at [start] (or anywhere, shuffled).
-  Future<void> playTracks(List<Json> tracks, {int start = 0, bool shuffled = false}) async {
+  Future<void> playTracks(List<Json> tracks, {int start = 0, bool shuffled = false}) =>
+      _replaceQueue(tracks, start: start, shuffled: shuffled);
+
+  Future<void> _replaceQueue(List<Json> tracks, {int start = 0, bool shuffled = false, bool fallback = false}) async {
     final songs = tracks.where((t) => trackId(t).isNotEmpty).toList();
     if (songs.isEmpty) return;
+    if (!fallback) _bypassSaved.clear();
     _queue
       ..clear()
       ..addAll(songs);
@@ -286,7 +304,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     radio.add(null);
     _radioStopped = false;
     _publishQueue();
-    await _playAt(at);
+    await _playAt(at, autoplay: !fallback || _playIntent);
   }
 
   Future<void> playTrack(Json track) => playTracks([track]);
@@ -444,20 +462,33 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         }
         _loading = false;
         loading.add(false);
-        await _skipBroken(track);
+        await _skipBroken(track, generation);
         return;
       }
       final way = _ways[_way];
       ResolvedStream? stream;
+      var loadingSource = false;
       try {
         stream = await _resolve(way.track, way.attempt);
         if (generation != _generation) return;
-        await deck.player
-            .setAudioSource(_source(deck, way, stream), initialPosition: from)
-            .timeout(const Duration(seconds: 15));
+        if (Platform.isAndroid) {
+          // Hold the opening frame until the effects and gain are ready.
+          if (deck.player.playing) await deck.player.pause();
+          if (generation != _generation) return;
+          await deck.player.setVolume(0);
+          if (generation != _generation) return;
+        }
+        final source = _source(deck, way, stream);
+        loadingSource = true;
+        await deck.player.setAudioSource(source, initialPosition: from).timeout(const Duration(seconds: 15));
+        loadingSource = false;
         if (generation != _generation) return;
-        _loaded(deck);
-        await deck.player.setVolume(_volume);
+        await _loaded(deck);
+        if (generation != _generation) return;
+        _matchVolume(deck);
+        await deck.player.setVolume(_level(deck));
+        if (generation != _generation) return;
+        deck.failedStarts = 0;
         _showSong(track, stream.label);
         _loading = false;
         loading.add(false);
@@ -465,7 +496,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         playingVideo.add(way.track['video'] == true ? trackId(way.track) : null);
         problemLog.info('playing ${_describe(track)}: ${way.describe}, ${stream.label}, '
             '${deck.saved != null ? 'kept on this device' : deck.cached != null ? 'downloaded' : stream.uri.host}');
-        if (autoplay) unawaited(deck.player.play());
+        if (_playIntent) unawaited(deck.player.play());
         _broadcast(deck.player.playbackEvent);
         _started();
         return;
@@ -479,7 +510,8 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
           continue;
         }
         // A downloaded file that won't play: stream the song instead.
-        if (_dropCached(deck)) continue;
+        if (generation != _generation) return;
+        if (loadingSource && error is PlayerException && _dropCached(deck)) continue;
         _streams.remove(_streamKey(way.track));
         await _noteFailure(track, way, error, stack, stream);
         if (generation != _generation) return;
@@ -540,13 +572,14 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   /// this run's download of it, else its stream.
   AudioSource _source(_Deck deck, _Way way, ResolvedStream stream) {
     final key = _streamKey(way.track);
+    deck.source = key;
+    deck.loudnessDb = stream.loudnessDb;
     // A song kept offline arrives as a file: stream (offline.dart).
     if (stream.uri.scheme == 'file') {
       deck.cached = null;
       deck.saved = key;
       return AudioSource.file(stream.uri.toFilePath(), tag: trackId(way.track));
     }
-    deck.source = key;
     final file = way.attempt == 0 ? cache?.file(key) : null;
     deck.cached = file == null ? null : key;
     deck.saved = null;
@@ -555,14 +588,12 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         : AudioSource.uri(stream.uri, headers: stream.headers, tag: trackId(way.track));
   }
 
-  /// Forget the local file [deck] was playing (it wouldn't play), so the song
-  /// is streamed instead. Whether it was playing one.
+  /// Retry a local source by streaming. Only disposable downloads are deleted.
   bool _dropCached(_Deck deck) {
     final saved = deck.saved;
     if (saved != null) {
       deck.saved = null;
-      // A kept song that won't play is no use kept: forget it and stream.
-      unawaited(offline?.forget(saved));
+      _bypassSaved.add(saved);
       return true;
     }
     final key = deck.cached;
@@ -573,12 +604,23 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     return true;
   }
 
+  // Freeze the gain at playback start. A prefetch may have finished measuring
+  // the file after the spare deck loaded, but a live song must not jump.
+  void _matchVolume(_Deck deck) {
+    final key = deck.source;
+    deck.gain = trackGain(deck.loudnessDb, key == null ? null : rhythms?.knownLevel(key));
+  }
+
   /// A deck that has played a song has the phone's equaliser: give it the sound.
-  void _loaded(_Deck deck) {
-    deck.failedStarts = 0;
-    if (deck.loaded) return;
+  Future<void> _loaded(_Deck deck) async {
     deck.loaded = true;
-    if (deck.equalizer != null) unawaited(_phoneSound(deck).catchError((Object e) => problemLog.warn('equaliser: $e')));
+    if (deck.equalizer != null) {
+      try {
+        await _phoneSound(deck).timeout(const Duration(seconds: 1));
+      } catch (error) {
+        problemLog.warn('equaliser: $error');
+      }
+    }
   }
 
   void _showSong(Json track, String label) {
@@ -607,21 +649,30 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Play the song made ready on the spare deck, at once or fading in.
   Future<void> _swapTo(_Ready ready, {required bool play, bool fade = false}) async {
     final old = _deck, next = ready.deck;
+    _matchVolume(next);
     _live = _decks.indexOf(next);
     _liveDeck.add(next);
     _loading = false;
     loading.add(false);
-    _failures = 0;
     playingVideo.add(ready.video);
     _showSong(ready.track, ready.label);
     problemLog.info('playing ${_describe(ready.track)} (ready${fade ? ', fading in' : ''}): ${ready.label}');
     if (fade) {
       _fadeIn(old, next);
     } else {
-      await next.player.setVolume(_volume);
+      final generation = _generation;
       unawaited(old.player.stop());
-      if (play) unawaited(next.player.play());
+      try {
+        await next.player.setVolume(_level(next));
+      } catch (error) {
+        if (generation != _generation || next != _deck) return;
+        problemLog.warn('ready volume failed, reloading: $error');
+        return _playAt(_index, autoplay: _playIntent, from: Duration.zero);
+      }
+      if (generation != _generation || next != _deck) return;
+      if (play && _playIntent) unawaited(next.player.play());
     }
+    _failures = 0;
     _broadcast(next.player.playbackEvent);
     _started();
   }
@@ -640,8 +691,8 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       while (fade == _fade) {
         final t = (clock.elapsedMilliseconds / total).clamp(0.0, 1.0);
         await Future.wait([
-          old.player.setVolume(_volume * cos(t * pi / 2)),
-          next.player.setVolume(_volume * sin(t * pi / 2)),
+          old.player.setVolume(_level(old) * cos(t * pi / 2)),
+          next.player.setVolume(_level(next) * sin(t * pi / 2)),
         ]);
         if (t >= 1) break;
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -657,7 +708,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     _fade++;
     _fadingOut = null;
     unawaited(old.player.stop());
-    unawaited(_player.setVolume(_volume));
+    unawaited(_player.setVolume(_level(_deck)));
   }
 
   static const _tickEvery = Duration(milliseconds: 250);
@@ -672,7 +723,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final deck = _deck, player = deck.player;
     if (_loading || _index < 0 || !player.playing) return;
     if (player.processingState == ProcessingState.ready && identical(_heardTrack, current.value)) {
-      _heard += _tickEvery;
+      _heard += _tickEvery * player.speed;
     }
     final duration = player.duration;
     if (duration == null || duration <= Duration.zero) return;
@@ -711,14 +762,14 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final clock = Stopwatch()..start();
     while (fade == _sleepFade) {
       final t = (clock.elapsedMilliseconds / total).clamp(0.0, 1.0);
-      await _player.setVolume(_volume * (1 - t));
+      await _player.setVolume(_level(_deck) * (1 - t));
       if (t >= 1) break;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     if (fade != _sleepFade) return; // play was pressed meanwhile
     _sleepFading = false;
     await pause();
-    await _player.setVolume(_volume);
+    await _player.setVolume(_level(_deck));
     messages.add('Sleep timer: Paattu stopped for the night');
   }
 
@@ -728,7 +779,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     if (!_sleepFading) return;
     _sleepFade++;
     _sleepFading = false;
-    unawaited(_player.setVolume(_volume));
+    unawaited(_player.setVolume(_level(_deck)));
   }
 
   /// Load the song at [index] on the spare deck, ready to play.
@@ -744,9 +795,14 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       final stream = await _resolve(way.track, 0);
       if (_ready != ready) return;
       await deck.player.setVolume(0);
-      await deck.player.setAudioSource(_source(deck, way, stream)).timeout(const Duration(seconds: 15));
       if (_ready != ready) return;
-      _loaded(deck);
+      final source = _source(deck, way, stream);
+      ready.hasSource = true;
+      await deck.player.setAudioSource(source).timeout(const Duration(seconds: 15));
+      if (_ready != ready) return;
+      await _loaded(deck);
+      if (_ready != ready) return;
+      deck.failedStarts = 0;
       ready
         ..label = stream.label
         ..video = video == null ? null : trackId(video)
@@ -757,7 +813,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       if (_ready != ready) return;
       // It gets the usual tries when its turn comes.
       problemLog.warn('getting ${_describe(track)} ready: ${errorText(error)}');
-      _dropCached(deck);
+      if (ready.hasSource && error is PlayerException) _dropCached(deck);
       _dropReady();
       _triedReady = track;
       await _restart(deck, error);
@@ -856,7 +912,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final key = _streamKey(track);
     // A song kept on this device plays from its file: no link to find, so it
     // works with no internet at all.
-    if (attempt == 0) {
+    if (attempt == 0 && !_bypassSaved.contains(key)) {
       final kept = await offline?.localStream(key);
       if (kept != null) return kept;
     }
@@ -917,12 +973,16 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       final next = await _videoOf(song) ?? song;
       if (generation != _generation) return;
       final key = _streamKey(next);
-      // Already kept on this device: it plays from there, nothing to fetch.
-      if (offline?.has(key) ?? false) continue;
       try {
         final stream = await _resolve(next, 0);
-        final songs = cache;
-        if (cacheAhead && songs != null) await songs.fetch(key, stream);
+        if (generation != _generation) return;
+        final local = stream.uri.scheme == 'file'
+            ? File(stream.uri.toFilePath())
+            : cacheAhead ? await cache?.fetch(key, stream) : cache?.file(key);
+        if (generation == _generation && Platform.isAndroid && _balance && local != null && stream.loudnessDb == null) {
+          // Only analyse files already on the device. Never delay a skip for a decode.
+          unawaited(rhythms?.of(key, () async => local));
+        }
       } catch (error) {
         // it gets another go when it plays
         problemLog.warn('prefetch ${_describe(next)}: ${errorText(error)}');
@@ -930,12 +990,18 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  Future<void> _skipBroken(Json track) async {
-    // No internet: the songs kept on this device still play.
-    if (!await online() && await _playKept(track)) return;
+  Future<void> _skipBroken(Json track, int generation) async {
+    // Count offline retries too, in case the output fails for every song.
     _failures++;
-    // A song picked on its own that won't play still gets its radio.
-    if (_failures < 5) await _extendRadio();
+    if (_failures < 5) {
+      final recovered = await recoverQueue(
+        current: () => generation == _generation,
+        online: online,
+        playKept: () => _playKept(track),
+        extend: _extendRadio,
+      );
+      if (recovered || generation != _generation) return;
+    }
     final reason = _firstReason ?? "it wouldn't load";
     final next = _index + 1 < _queue.length ? _index + 1 : (_repeat == AudioServiceRepeatMode.all ? 0 : null);
     final stopping = _failures >= 5 || _queue.length <= 1 || next == null;
@@ -953,7 +1019,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       _broadcast(_player.playbackEvent);
       return;
     }
-    await _playAt(next);
+    await _playAt(next, autoplay: _playIntent);
   }
 
   /// No internet: carry on with the songs kept on this device, the next of
@@ -963,18 +1029,21 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final kept = offline;
     if (kept == null || kept.count == 0) return false;
     problemLog.warn('no internet at ${_describe(failed)}: playing the songs kept on this device');
-    _failures = 0;
     for (var i = _index + 1; i < _queue.length; i++) {
-      if (kept.has(_streamKey(_queue[i]))) {
+      final key = _streamKey(_queue[i]);
+      if (!_bypassSaved.contains(key) && kept.has(key)) {
         messages.add('No internet: playing the next song kept on this device');
-        await _playAt(i);
+        await _playAt(i, autoplay: _playIntent);
         return true;
       }
     }
-    final songs = [for (final entry in kept.songs) entry.track];
-    if (songs.length == 1 && kept.has(_streamKey(failed))) return false; // the one that failed
+    final songs = [
+      for (final entry in kept.songs)
+        if (!_bypassSaved.contains(entry.key) && entry.key != _streamKey(failed)) entry.track,
+    ];
+    if (songs.isEmpty) return false;
     messages.add('No internet: playing the ${plural(songs.length, 'song')} kept on this device');
-    await playTracks(songs, shuffled: true);
+    await _replaceQueue(songs, shuffled: true, fallback: true);
     return true;
   }
 
@@ -983,7 +1052,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final ready = _ready;
     if (ready != null && ready.deck == deck) {
       problemLog.warn('getting ${_describe(ready.track)} ready: ${errorText(error)}');
-      _dropCached(deck);
+      if (ready.hasSource && error is PlayerException) _dropCached(deck);
       _dropReady();
       _triedReady = ready.track;
     }
@@ -1103,6 +1172,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> play() async {
     _wake();
     _playIntent = true;
+    if (_loading) return;
     if (_index < 0 && _queue.isNotEmpty) return _playAt(0);
     if (_player.processingState == ProcessingState.idle && _index >= 0) {
       return _playAt(_index, from: _player.position);
@@ -1207,7 +1277,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     _volume = volume.clamp(0.0, 1.0);
     _volumes.add(_volume);
     // A fade in progress takes the new volume at its next step.
-    if (_fadingOut == null) await _player.setVolume(_volume);
+    if (_fadingOut == null && !_sleepFading && !_loading) await _player.setVolume(_level(_deck));
   }
 
   // ---------------------------------------------------------------- sound
@@ -1357,6 +1427,8 @@ class _Deck {
 
   /// Whether it has played a song (the phone's equaliser is there after the first).
   bool loaded = false;
+  double gain = 1;
+  double? loudnessDb;
 
   /// Starts of the player that failed in a row (PaattuAudioHandler._restart).
   int failedStarts = 0;
@@ -1391,6 +1463,7 @@ class _Ready {
   final Json track;
   final _Deck deck;
   bool loaded = false;
+  bool hasSource = false;
   String label = '';
 
   /// The video whose sound it plays (video mode), or null.

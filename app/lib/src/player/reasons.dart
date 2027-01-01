@@ -9,6 +9,22 @@ import 'package:just_audio/just_audio.dart';
 
 import '../util.dart';
 
+/// Return true when the failing queue has already been replaced or recovered.
+/// Stop and explicit selections take priority over late connectivity results.
+Future<bool> recoverQueue({
+  required bool Function() current,
+  required Future<bool> Function() online,
+  required Future<bool> Function() playKept,
+  required Future<void> Function() extend,
+}) async {
+  final connected = await online();
+  if (!current()) return true;
+  if (!connected && await playKept()) return true;
+  if (!current()) return true;
+  await extend();
+  return !current();
+}
+
 /// A short reason [error] stopped a song, given the stream's HTTP [status]
 /// when it was checked.
 String playReason(Object error, {int? status}) {

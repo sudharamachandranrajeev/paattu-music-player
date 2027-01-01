@@ -26,7 +26,7 @@ import 'util.dart';
 
 /// The version in pubspec.yaml. A test keeps this and pubspec together, so
 /// the app never says it's a version it isn't.
-const sourceVersion = '1.1.0';
+const sourceVersion = '1.2.0';
 
 /// What this build says it is, read at start-up (package_info_plus), which is
 /// the truth the updater compares against. It starts as [sourceVersion], so a
@@ -48,7 +48,7 @@ Future<void> readAppVersion() async {
 class AppState {
   AppState(this.library, this.settings, this.player, this.history, this.offline, this.updates, this.listenBrainz,
       this.charts, this.lyrics, {this.brahma})
-      : made = MadeForYou(history, library);
+      : made = MadeForYou(history, library, byFraction: () => settings.learnFromSkips);
 
   final Library library;
   final Settings settings;

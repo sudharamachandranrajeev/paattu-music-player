@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paattu/src/app_state.dart';
 import 'package:paattu/src/charts.dart';
+import 'package:paattu/src/discovery.dart';
 import 'package:paattu/src/history.dart';
 import 'package:paattu/src/library.dart';
 import 'package:paattu/src/listenbrainz.dart';
@@ -26,10 +27,12 @@ import 'package:paattu/src/made.dart';
 import 'package:paattu/src/offline.dart';
 import 'package:paattu/src/player/paattu_audio_handler.dart';
 import 'package:paattu/src/settings.dart';
+import 'package:paattu/src/ui/discover_home.dart';
 import 'package:paattu/src/ui/now_playing.dart';
 import 'package:paattu/src/ui/shell.dart';
 import 'package:paattu/src/ui/sound_page.dart';
 import 'package:paattu/src/ui/stats_page.dart';
+import 'package:paattu/src/ui/settings_page.dart';
 import 'package:paattu/src/update.dart';
 import 'package:paattu/src/util.dart';
 
@@ -114,6 +117,59 @@ void main() {
         await settle();
         await tap(find.byTooltip('Settings'));
         await shot('settings-$mode');
+        final list = find.descendant(of: find.byType(SettingsPage), matching: find.byType(ListView)).first;
+        await tester.drag(list, const Offset(0, -570));
+        await settle();
+        await Scrollable.ensureVisible(tester.element(find.text('What the radio learned')), alignment: 0.75);
+        await shot('playback-settings-$mode');
+        expect(find.text('Learn from listening time'), findsOneWidget);
+        expect(find.text('Balance song volume'), findsOneWidget);
+        const sample = {'id': 'skip-demo', 'title': 'Clouds at Dusk'};
+        for (final heard in [30, 50, 30, 50, 40]) {
+          app.history.played(sample, heard, length: 200);
+        }
+        await tap(find.text('What the radio learned'));
+        await shot('taste-$mode');
+        expect(find.textContaining('20% heard'), findsOneWidget);
+        app.navigator.currentState!.pop();
+        await settle();
+        app.settings.themeId = 'porcelain';
+        app.settings.nowPlayingStyle = NowPlayingStyle.scene;
+        final songs = app.player.queueTracks.value;
+        final sampleData = Discovery(
+          seedTitle: 'Clouds at Dusk',
+          similar: songs,
+          explore: songs.reversed.toList(),
+          today: [{...songs.first, 'releaseDate': '2027-01-01'}],
+          week: [{...songs.last, 'releaseDate': '2026-12-31'}],
+        );
+        final pending = Completer<Discovery>();
+        var requests = 0;
+        app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Paattu')),
+          body: DiscoverHome(app: app, onSearch: () {}, load: (_) async {
+            requests++;
+            if (requests == 2) return pending.future;
+            return requests == 1 ? sampleData : const Discovery();
+          }),
+        )));
+        await shot('discover-porcelain');
+        expect(find.text('New to you'), findsOneWidget);
+        await tap(find.text('See all').first);
+        expect(find.text('Similar to your favourites'), findsOneWidget);
+        app.navigator.currentState!.pop();
+        await settle();
+        await tap(find.byTooltip('Refresh picks'));
+        app.history.clear();
+        await settle();
+        pending.complete(sampleData);
+        await settle();
+        expect(requests, 3);
+        expect(find.textContaining('Clouds at Dusk'), findsNothing);
+        app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const NowPlayingPage()));
+        await shot('horizon');
+        tester.view.physicalSize = const Size(2532, 1170);
+        await shot('horizon-landscape');
       }
       await _close(tester, app);
     }
@@ -154,6 +210,8 @@ Future<void> _loadFonts() async {
   await family('Poppins', [
     for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) 'assets/fonts/Poppins-$w.ttf',
   ]);
+  final malayalam = Platform.environment['PAATTU_MALAYALAM_FONT'];
+  if (malayalam != null) await family('Noto Sans Malayalam', [malayalam]);
   final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '';
   final icons = File('$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
   if (icons.existsSync()) await family('MaterialIcons', [icons.path]);

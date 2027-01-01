@@ -55,7 +55,10 @@ void main() {
     });
 
     test("Android's player is asked to send a range, so it isn't throttled", () {
-      final stream = bestAudio(_player([_format(140, 'audio/mp4', 130000)]), android: true);
+      final response = _player([_format(140, 'audio/mp4', 130000)]);
+      response['playerConfig'] = {'audioConfig': {'loudnessDb': 5.6}};
+      final stream = bestAudio(response, android: true);
+      expect(stream.loudnessDb, 5.6);
       expect(stream.headers?['Range'], 'bytes=0-');
       expect(streamHeaders('x', android: false), {'User-Agent': 'x'});
     });

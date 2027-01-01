@@ -456,6 +456,7 @@ class _Line extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: size,
+          fontFamilyFallback: const ['Noto Sans Malayalam'],
           fontWeight: FontWeight.w800,
           height: 1.25,
           color: outline == null ? colour : null,
@@ -471,6 +472,7 @@ class _Line extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
+            fontFamily: 'Poppins',
             fontSize: size * 0.62,
             fontWeight: FontWeight.w600,
             height: 1.25,
