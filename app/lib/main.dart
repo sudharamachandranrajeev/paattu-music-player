@@ -100,6 +100,9 @@ Future<void> main() async {
   for (final flush in [library.flush, settings.flush, history.flush, offline.flush]) {
     saveBeforeClosing(flush);
   }
+  protectOnUpdate(library.file, library.save);
+  protectOnUpdate(settings.file, settings.save);
+  protectOnUpdate(history.file, history.save);
   // (The binding keeps the listener.)
   AppLifecycleListener(
     onExitRequested: () async {

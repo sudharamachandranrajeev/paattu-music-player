@@ -109,7 +109,7 @@ void main() {
       final tried = <String>[];
       Future<List<Json>> search(String query, {int limit = 12}) async {
         expect(query, 'Naan Naan Anirudh');
-        Json found(String id, int duration) => {'id': id, 'duration': duration};
+        Json found(String id, int duration) => {'id': id, 'duration': duration, 'title': 'Naan Naan', 'credits': ['Anirudh']};
         return [found('NAkQVL61BRI', 241), found('XXXXXXXXXXX', 400), found('rcdWUeVKFnA', 230), found('S3oq6IwPWBw', 250)];
       }
 
@@ -124,6 +124,16 @@ void main() {
       expect((found?.id, found?.picture.uri.path), ('S3oq6IwPWBw', '/S3oq6IwPWBw'));
       expect(tried, ['NAkQVL61BRI', 'rcdWUeVKFnA', 'S3oq6IwPWBw']);
       expect(await findVideo({...song, 'duration': null}, search, (_) async => null), isNull);
+    });
+
+    test('visual matches reject unrelated titles and conflicting credits even at identical lengths', () {
+      final song = {'title': 'By the sea', 'duration': 222, 'credits': ['Arun Raj']};
+      expect(matchesVideo(song, {...song, 'title': 'Other song'}), isFalse);
+      expect(matchesVideo(song, {...song, 'credits': ['Ravi']}), isFalse);
+      expect(matchesVideo(song, {...song, 'duration': 280}), isFalse);
+      expect(matchesVideo(song, {...song, 'credits': [], 'rawTitle': 'By the sea | Arun Raj'}), isTrue);
+      expect(matchesVideo(song, {...song, 'credits': []}), isFalse);
+      expect(matchesVideo({...song, 'movie': 'Water'}, {...song, 'movie': 'Water', 'credits': []}), isTrue);
     });
   });
 

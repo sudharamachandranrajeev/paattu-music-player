@@ -36,10 +36,9 @@ class _CoverThemeState extends State<CoverTheme> {
     final key = art == null ? null : '${base.id}|$art';
     if (key == _for) return;
     _for = key;
-    if (key == null) {
-      _theme = null;
-      return;
-    }
+    // A failed or delayed download must not leave the previous album's palette.
+    _theme = null;
+    if (key == null) return;
     final made = _made.remove(key) ?? _make(base, art!);
     _made[key] = made;
     while (_made.length > 24) {
@@ -92,8 +91,14 @@ class _CoverThemeState extends State<CoverTheme> {
         }
         // Always the same widgets, so what's inside keeps its state (the
         // video playing) when the colours come and go.
+        // Theme.of already has locale-specific text metrics. Apply those to
+        // a generated palette too before interpolating between the two.
+        final generated = on ? _theme : null;
         return AnimatedTheme(
-          data: (on ? _theme : null) ?? Theme.of(context),
+          data: generated == null ? Theme.of(context) : ThemeData.localize(
+            generated,
+            generated.typography.geometryThemeFor(MaterialLocalizations.of(context).scriptCategory),
+          ),
           duration: const Duration(milliseconds: 700),
           child: child!,
         );

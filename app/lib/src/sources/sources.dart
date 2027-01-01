@@ -263,7 +263,7 @@ const videoTries = 3;
 
 /// The song's video: its own, unless that is its cover held still (a
 /// YouTube Music art track), else the first YouTube video found by search
-/// that is about as long and whose picture moves (most film songs are there
+/// matching the title, available credits, duration and a moving picture (most film songs are there
 /// as a lyric or video song). Its picture is the smallest, for the blur
 /// behind Now Playing ([videoYouTube] gets a bigger one). Null when there's
 /// none; looked up once a session (the picture again when its link runs
@@ -312,7 +312,7 @@ Future<FoundVideo?> findVideo(
   final found = await search(query, limit: 6);
   final near = [
     for (final t in found)
-      if (asString(t['id']) != own && toInt(t['duration']) != null && (toInt(t['duration'])! - seconds).abs() <= 20)
+      if (asString(t['id']) != own && matchesVideo(track, t))
         asString(t['id']),
   ];
   for (final id in near.take(videoTries)) {
@@ -324,6 +324,22 @@ Future<FoundVideo?> findVideo(
     }
   }
   return null;
+}
+
+/// Duration alone cannot identify a track. Direct video IDs are handled
+/// before search. For search results compare names using the app's existing
+/// Unicode word rules, including credits written in the raw video title.
+bool matchesVideo(Json track, Json result) {
+  final length = toInt(result['duration']);
+  if (length == null || length <= 0 || !sameSong(track, result)) return false;
+  final names = asStrings(track['credits']).map(_words).where((words) => words.isNotEmpty);
+  if (names.isEmpty) return true;
+  final credits = asStrings(result['credits']);
+  final text = [result['rawTitle'], result['channel'], ...credits].expand(_words).toSet();
+  if (names.any((name) => name.every(text.contains))) return true;
+  // Some labels omit singers entirely. Only accept that case with
+  // corroborating film metadata, already checked by sameSong.
+  return credits.isEmpty && _words(track['movie']).isNotEmpty && _words(result['movie']).isNotEmpty;
 }
 
 /// [track] as its video [id], for video mode to play the video's own sound

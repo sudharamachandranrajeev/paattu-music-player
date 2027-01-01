@@ -21,6 +21,7 @@ import 'package:media_kit_video/media_kit_video.dart' as mkv;
 import 'package:video_player/video_player.dart' as exo;
 
 import '../app_state.dart';
+import '../device.dart';
 import '../log.dart';
 import '../player/paattu_audio_handler.dart';
 import '../sources/http.dart';
@@ -55,13 +56,22 @@ class SongVideoHost extends StatefulWidget {
   State<SongVideoHost> createState() => _SongVideoHostState();
 }
 
-class _SongVideoHostState extends State<SongVideoHost> {
+class _SongVideoHostState extends State<SongVideoHost> with WidgetsBindingObserver {
   late final _video = _SongVideoPlayer(widget.app);
 
   @override
   void initState() {
     super.initState();
+    if (Platform.isAndroid) {
+      WidgetsBinding.instance.addObserver(this);
+      didChangeAppLifecycleState(WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed);
+    }
     _video.show(widget.enabled ? widget.track : null, big: widget.big);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _video.visible(state == AppLifecycleState.resumed || state == AppLifecycleState.inactive);
   }
 
   @override
@@ -72,6 +82,7 @@ class _SongVideoHostState extends State<SongVideoHost> {
 
   @override
   void dispose() {
+    if (Platform.isAndroid) WidgetsBinding.instance.removeObserver(this);
     _video.dispose();
     super.dispose();
   }
@@ -257,6 +268,49 @@ double videoNudge(double drift) => drift.abs() < 60 ? 1.0 : 1 - (drift / 50).rou
 class _SongVideoPlayer extends ChangeNotifier {
   _SongVideoPlayer(this.app) {
     _sound = _player.playingVideo.listen((_) => _soundChanged());
+    if (Platform.isAndroid && !onTv) app.settings.addListener(_offer);
+  }
+
+  bool _visible = true;
+  ResolvedStream? _pictureSource;
+  int? _offeredBlur;
+  Timer? _expiry;
+
+  // Keep the music session running. Only the foreground surface needs to
+  // advance this decoder. Android may pause Flutter behind the cassette.
+  void visible(bool value) {
+    if (_visible == value) return;
+    _visible = value;
+    final p = playback;
+    if (p == null) return;
+    if (!value) {
+      fire(p.pause());
+    } else {
+      _offeredBlur = null;
+      _offer();
+      fire(_keepInStep());
+    }
+  }
+
+  void _offer() {
+    if (!Platform.isAndroid || onTv) return;
+    final source = _pictureSource;
+    final track = _track;
+    final settings = app.settings;
+    if (track == null || source == null || !source.fresh || !settings.allowCassetteVideo ||
+        source.codec != 'h264' || !source.uri.isScheme('https') || !shown) {
+      if (_offeredBlur != null) fire(offerCassetteVideo(null));
+      _offeredBlur = null;
+      return;
+    }
+    if (_offeredBlur == settings.videoBlur) return;
+    _offeredBlur = settings.videoBlur;
+    fire(offerCassetteVideo({
+      'id': trackKey(track),
+      'url': source.uri.toString(),
+      'headers': source.headers ?? const <String, String>{},
+      'blur': settings.videoBlur * .4,
+    }));
   }
 
   final AppState app;
@@ -322,7 +376,7 @@ class _SongVideoPlayer extends ChangeNotifier {
       if (generation != _generation) return;
       picture = id == null ? null : await _picture(track, id);
     } catch (error) {
-      problemLog.warn('no video for ${trackTitle(track)}: $error');
+      problemLog.warn('Video lookup unavailable (${error.runtimeType})');
       return; // no video then: the picture stays
     }
     if (picture == null || _disposed || generation != _generation) return;
@@ -331,10 +385,10 @@ class _SongVideoPlayer extends ChangeNotifier {
       // Loading takes a moment, which the music plays on through.
       final music = _player.position;
       await playback
-          .open(_player.playing ? music + const Duration(milliseconds: 1500) : music, play: _player.playing)
+          .open(_player.playing ? music + const Duration(milliseconds: 1500) : music, play: _visible && _player.playing)
           .timeout(const Duration(seconds: 20));
     } catch (error) {
-      problemLog.warn('video for ${trackTitle(track)} would not open: $error');
+      problemLog.warn('Video would not open (${error.runtimeType})');
       await playback.dispose();
       return;
     }
@@ -347,9 +401,15 @@ class _SongVideoPlayer extends ChangeNotifier {
     _nudge = 1;
     _drift = null;
     if (_rate != 1) await playback.setRate(_rate);
-    _playing = _player.playingStream.listen((on) => fire(on ? playback.play() : playback.pause()));
+    if (_disposed || generation != _generation) return;
+    _playing = _player.playingStream.listen((on) => fire(on && _visible ? playback.play() : playback.pause()));
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => fire(_keepInStep()));
     shown = songVideoShown.value = true;
+    if (Platform.isAndroid && !onTv) {
+      _pictureSource = picture;
+      _expiry = Timer(picture.expires.difference(DateTime.now()), _offer);
+      _offer();
+    }
     notifyListeners();
   }
 
@@ -367,7 +427,7 @@ class _SongVideoPlayer extends ChangeNotifier {
   /// slower (seeking would stutter), so the lips stay with the singing.
   Future<void> _keepInStep() async {
     final playback = this.playback;
-    if (playback == null || _checking) return;
+    if (playback == null || _checking || !_visible) return;
     _checking = true;
     try {
       final music = _player.position;
@@ -375,6 +435,7 @@ class _SongVideoPlayer extends ChangeNotifier {
       final over = length > Duration.zero && music >= length;
       if (over == shown) {
         shown = songVideoShown.value = !over;
+        _offer();
         notifyListeners();
       }
       if (over) return;
@@ -422,6 +483,9 @@ class _SongVideoPlayer extends ChangeNotifier {
 
   void _stop() {
     _generation++;
+    _expiry?.cancel();
+    _pictureSource = null;
+    _offer();
     _timer?.cancel();
     _timer = null;
     final playing = _playing;
@@ -441,6 +505,7 @@ class _SongVideoPlayer extends ChangeNotifier {
 
   @override
   void dispose() {
+    app.settings.removeListener(_offer);
     _stop();
     _disposed = true;
     fire(_sound.cancel());

@@ -14,7 +14,8 @@ extension GlassColors on ColorScheme {
   Color get glass => isDark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.55);
 
   /// Its thin edge.
-  Color get glassEdge => isDark ? Colors.white.withValues(alpha: 0.13) : Colors.black.withValues(alpha: 0.08);
+  Color get glassEdge => porcelain ? const Color(0x99ffffff)
+      : isDark ? Colors.white.withValues(alpha: 0.13) : Colors.black.withValues(alpha: 0.08);
 }
 
 /// Behind every page: the background, with the accent glowing at the top.
@@ -92,7 +93,9 @@ class Glass extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Colors.white.withValues(alpha: scheme.isDark ? 0.07 : 0.2), Colors.white.withValues(alpha: 0)],
+            colors: scheme.porcelain && color == null
+                ? const [Color(0x80FFFFFF), Color(0x22F1F5FF), Color(0x338B9DBD)]
+                : [Colors.white.withValues(alpha: scheme.isDark ? 0.07 : 0.2), Colors.white.withValues(alpha: 0)],
           ),
         ),
         child: onTap == null && onLongPress == null
@@ -105,8 +108,9 @@ class Glass extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: corners,
           boxShadow: const [
-            BoxShadow(color: Color(0xFFFFFFFF), offset: Offset(-4, -4), blurRadius: 9),
-            BoxShadow(color: Color(0x4091A0BA), offset: Offset(5, 6), blurRadius: 11),
+            BoxShadow(color: Color(0xFFFFFFFF), offset: Offset(-5, -6), blurRadius: 10),
+            BoxShadow(color: Color(0x527788AA), offset: Offset(6, 8), blurRadius: 13),
+            BoxShadow(color: Color(0x298393AC), offset: Offset(1, 2), blurRadius: 3),
           ],
         ),
         child: panel,
@@ -129,12 +133,36 @@ class GlassGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: Theme.of(context).colorScheme.porcelain ? 10 : 4),
         child: Glass(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(mainAxisSize: MainAxisSize.min, children: children),
         ),
       );
+}
+
+/// Bevel the track without changing Material's drag geometry, RTL or disabled state.
+class PorcelainTrack extends RoundedRectSliderTrackShape {
+  const PorcelainTrack();
+
+  @override
+  void paint(PaintingContext context, Offset offset, {
+    required RenderBox parentBox, required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation, required TextDirection textDirection,
+    required Offset thumbCenter, Offset? secondaryOffset, bool isDiscrete = false,
+    bool isEnabled = false, double additionalActiveTrackHeight = 0,
+  }) {
+    final track = getPreferredRect(parentBox: parentBox, offset: offset,
+        sliderTheme: sliderTheme, isEnabled: isEnabled, isDiscrete: isDiscrete);
+    final rim = track.inflate(1.6);
+    context.canvas.drawRRect(RRect.fromRectAndRadius(rim, Radius.circular(rim.height / 2)),
+        Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0xff8999b6), Color(0xffc9d2e3), Colors.white]).createShader(rim));
+    super.paint(context, offset, parentBox: parentBox, sliderTheme: sliderTheme,
+        enableAnimation: enableAnimation, textDirection: textDirection, thumbCenter: thumbCenter,
+        secondaryOffset: secondaryOffset, isDiscrete: isDiscrete, isEnabled: isEnabled,
+        additionalActiveTrackHeight: 0);
+  }
 }
 
 /// A round glass button with an icon: back, close, more.

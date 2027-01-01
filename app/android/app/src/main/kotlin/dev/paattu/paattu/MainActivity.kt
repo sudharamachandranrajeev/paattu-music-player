@@ -2,6 +2,8 @@ package dev.paattu.paattu
 
 import android.Manifest
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,6 +33,53 @@ import java.nio.ByteOrder
 
 // audio_service keeps playing in the background with a media notification.
 class MainActivity : AudioServiceActivity() {
+    private val cassetteGate = CassetteGate()
+    private val interactive get() = (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) maybeOpenCassette()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        cassetteGate.resume(hasWindowFocus())
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenOff, filter)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        cassetteGate.focus(hasFocus, interactive)
+    }
+
+    override fun onUserLeaveHint() {
+        cassetteGate.leave()
+        super.onUserLeaveHint()
+    }
+
+    override fun onPause() {
+        // Android can pause the foreground activity before screen-off delivery.
+        // Never try to open anything after pause, from a service or at wake.
+        maybeOpenCassette()
+        cassetteGate.leave()
+        unregisterReceiver(screenOff)
+        super.onPause()
+    }
+
+    private fun maybeOpenCassette() {
+        val theme = cassetteGate.take(interactive, !isFinishing && !isDestroyed &&
+            !isChangingConfigurations && !isInMultiWindowMode && !isInPictureInPictureMode) ?: return
+        try {
+            startActivity(Intent(this, LockPlayerActivity::class.java)
+                .putExtra("theme", theme).putExtra("automatic", true))
+        } catch (_: RuntimeException) {
+            // Some Android variants decline a launch as the display goes off.
+            // The standard media card remains available.
+        }
+    }
+
     // The updater's one job for the platform: hand a downloaded APK to the
     // system's installer. Since Android 7 the installer refuses a file: URI,
     // so it goes through a FileProvider (res/xml/file_paths.xml).
@@ -40,7 +89,14 @@ class MainActivity : AudioServiceActivity() {
         // the TV launcher.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paattu.paattu/device")
             .setMethodCallHandler { call, result ->
-                if (call.method == "cassette") {
+                if (call.method == "cassetteVideo") {
+                    CassetteVideo.offer(call.arguments)
+                    result.success(null)
+                } else if (call.method == "autoCassette") {
+                    cassetteGate.theme = call.arguments as? String
+                    result.success(null)
+                } else if (call.method == "cassette") {
+                    cassetteGate.leave()
                     val theme = if (call.arguments == "silver") "silver" else "graphite"
                     try {
                         startActivity(Intent(this, LockPlayerActivity::class.java).putExtra("theme", theme))

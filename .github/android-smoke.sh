@@ -7,8 +7,27 @@ set -euo pipefail
 out=${1:-smoke}
 mkdir -p "$out"
 # The phone build: the TV one is ARM only, and the emulator is x86_64.
-apk=$(ls dist/*-android.apk | head -n1)
+phones=(dist/*-android.apk)
+[[ ${#phones[@]} == 1 && -f ${phones[0]} ]]
+apk=${phones[0]}
+# Exercise Android's real signature and package replacement checks before
+# publishing. Never uninstall or clear data if replacement is refused.
+if [[ ${GITHUB_REF:-} == refs/tags/v1.3.0 ]]; then
+  previous=$(mktemp --suffix=.apk)
+  curl --fail --location --retry 3 --output "$previous" \
+    https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.2.0/Paattu-1.2.0-android.apk
+  echo "f59daef3f4fa445059eede9656ced77522d7358723b035d595c4b25626b8ae0d  $previous" | sha256sum --check -
+  adb install "$previous"
+  rm "$previous"
+  adb shell am start -W -n dev.paattu.paattu/.MainActivity
+  adb shell am force-stop dev.paattu.paattu
+fi
 adb install -r "$apk"
+if [[ ${GITHUB_REF:-} == refs/tags/v1.3.0 ]]; then
+  details=$(adb shell dumpsys package dev.paattu.paattu)
+  grep -Eq 'versionCode=10300([[:space:]]|$)' <<< "$details"
+  echo "Verified in-place replacement of official Paattu 1.2.0 with build 10300"
+fi
 adb logcat -c
 adb shell am start -W -n dev.paattu.paattu/.MainActivity
 sleep 20
@@ -28,8 +47,8 @@ fi
 # The media notification (and the lock screen and launcher widgets with it)
 # never appears when resource shrinking drops audio_service's drawables:
 # AudioService then fails on every state change (app/.../res/raw/keep.xml).
-if grep -qE 'must specify an icon resource id|Resources\$NotFoundException' "$out/logcat.txt"; then
-  grep -E -A6 'must specify an icon resource id|Resources\$NotFoundException' "$out/logcat.txt" | head -40
+if grep -qE 'must specify an icon resource id|Resources[$]NotFoundException' "$out/logcat.txt"; then
+  grep -E -A6 'must specify an icon resource id|Resources[$]NotFoundException' "$out/logcat.txt" | head -40
   echo "::error::the media notification can't be built (a drawable is missing from the APK)"
   exit 1
 fi

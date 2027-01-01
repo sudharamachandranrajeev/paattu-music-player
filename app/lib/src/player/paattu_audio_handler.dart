@@ -391,6 +391,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final art = trackArtFallback(t) ?? trackArt(t);
     return MediaItem(
       id: trackId(t),
+      extras: {'paattu.trackKey': trackKey(t)},
       title: trackTitle(t),
       artist: trackSubtitle(t),
       album: asString(t['movie']).isNotEmpty ? asString(t['movie']) : null,
@@ -536,7 +537,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       final found = await videoFor(track).timeout(const Duration(seconds: 8));
       return found == null ? null : videoSong(track, found.id);
     } catch (error) {
-      problemLog.warn('no video for ${_describe(track)}: ${errorText(error)}');
+      problemLog.warn('Video soundtrack lookup unavailable (${error.runtimeType})');
       return null;
     }
   }
@@ -626,7 +627,8 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   void _showSong(Json track, String label) {
     current.add(track);
     quality.add(label);
-    mediaItem.add(_mediaItem(track, _player.duration).copyWith(extras: {'quality': label}));
+    final item = _mediaItem(track, _player.duration);
+    mediaItem.add(item.copyWith(extras: {...?item.extras, 'quality': label}));
     // Played from the device: it stays when there isn't room for everything.
     offline?.notePlayed(_streamKey(track));
     if (!identical(_heardTrack, track)) {

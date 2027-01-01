@@ -2,15 +2,20 @@ package dev.paattu.paattu
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,12 +25,15 @@ import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
+import android.text.TextPaint
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
@@ -34,6 +42,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.LayoutParams
 import android.widget.ScrollView
@@ -43,7 +52,7 @@ import android.widget.TextView
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// A dedicated screen opened by the listener. Only playback controls are
+// A dedicated screen, manual or explicitly opted in. Only playback controls are
 // reachable above the keyguard. Leaving it never dismisses the keyguard.
 class LockPlayerActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -54,6 +63,11 @@ class LockPlayerActivity : Activity() {
     private var scrubbing = false
     private var active = false
     private var motion = true
+    private var resumed = false
+    private var mediaId: String? = null
+    private lateinit var cover: ImageView
+    private lateinit var video: CassetteVideo
+    private val interactive get() = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
     private lateinit var tape: Cassette
     private lateinit var titleLine: TextView
     private lateinit var artistLine: TextView
@@ -63,6 +77,27 @@ class LockPlayerActivity : Activity() {
     private lateinit var previous: ImageButton
     private lateinit var toggle: ImageButton
     private lateinit var next: ImageButton
+    private lateinit var battery: TextView
+    private val automatic by lazy { intent.getBooleanExtra("automatic", false) }
+    private val unlocked get() = !(getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+    private val displayEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, event: Intent) {
+            when (event.action) {
+                Intent.ACTION_USER_PRESENT -> if (automatic && unlocked) finish()
+                Intent.ACTION_SCREEN_ON -> if (automatic && unlocked) finish() else refresh()
+                Intent.ACTION_SCREEN_OFF -> {
+                    handler.removeCallbacks(tick)
+                    video.stop()
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = event.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = event.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                    battery.text = if (scale > 0 && level in 0..scale)
+                        "${(level * 100f / scale).roundToInt()}%" else ""
+                }
+            }
+        }
+    }
 
     private val silver by lazy { intent.getStringExtra("theme") == "silver" }
     private val ink get() = if (silver) 0xff211f2c.toInt() else 0xfffbf9f2.toInt()
@@ -83,6 +118,13 @@ class LockPlayerActivity : Activity() {
                 (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
         }
         buildFace()
+        val events = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(displayEvents, events, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(displayEvents, events)
         browser = MediaBrowser(
             this, ComponentName(this, "com.ryanheise.audioservice.AudioService"),
             object : MediaBrowser.ConnectionCallback() {
@@ -90,6 +132,7 @@ class LockPlayerActivity : Activity() {
                     if (!active || !browser.isConnected) return
                     val local = MediaController(this@LockPlayerActivity, browser.sessionToken)
                     if (local.packageName != packageName) return finish()
+                    if (automatic && local.playbackState?.state != PlaybackState.STATE_PLAYING) return finish()
                     session = local
                     local.registerCallback(callback, handler)
                     metadata(local.metadata)
@@ -109,6 +152,10 @@ class LockPlayerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (automatic && (getSystemService(POWER_SERVICE) as PowerManager).isInteractive && unlocked) {
+            finish()
+            return
+        }
         active = true
         motion = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
             else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
@@ -117,14 +164,36 @@ class LockPlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        if (!active) return super.onStop()
         active = false
         releaseSession()
+        metadata(null)
         browser.disconnect()
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        refresh()
+    }
+
+    override fun onPause() {
+        resumed = false
+        handler.removeCallbacks(tick)
+        video.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(displayEvents)
+        video.dispose()
+        super.onDestroy()
+    }
+
     private fun releaseSession() {
         handler.removeCallbacks(tick)
+        video.stop()
         session?.unregisterCallback(callback)
         session = null
         playback = null
@@ -133,6 +202,7 @@ class LockPlayerActivity : Activity() {
 
     private fun disconnected() {
         releaseSession()
+        if (automatic) return finish()
         metadata(null)
         titleLine.text = "Player unavailable"
         artistLine.text = "Close and reopen this player to reconnect"
@@ -140,8 +210,32 @@ class LockPlayerActivity : Activity() {
     }
 
     private fun metadata(item: MediaMetadata?) {
+        mediaId = item?.getString("paattu.trackKey")
         titleLine.text = item?.description?.title ?: "No song playing"
         artistLine.text = item?.getText(MediaMetadata.METADATA_KEY_ARTIST) ?: item?.description?.subtitle ?: ""
+        // audio_service publishes cached art in ALBUM_ART and DISPLAY_ICON.
+        // On a track change show the neutral paper until its own art arrives.
+        val image = item?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: item?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: item?.description?.iconBitmap
+        val sleeve = image?.takeUnless { it.isRecycled }?.let { bitmap ->
+            runCatching {
+                // Hardware bitmaps cannot be read by the software shell canvas.
+                val source = if (Build.VERSION.SDK_INT >= 26 && bitmap.config == Bitmap.Config.HARDWARE)
+                    bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+                source?.let { Bitmap.createScaledBitmap(it, 168, 168, true) }
+            }.getOrNull()
+        }
+        val side = TapePalette.SIDE
+        val pixels = IntArray(side * side)
+        val palette = sleeve?.let {
+            Bitmap.createScaledBitmap(it, side, side, true).getPixels(pixels, 0, side, 0, 0, side, side)
+            TapePalette.sample(pixels)
+        }
+        cover.setImageBitmap(palette?.let {
+            TapePalette.soften(pixels)
+            Bitmap.createBitmap(pixels, side, side, Bitmap.Config.ARGB_8888)
+        })
+        tape.song(titleLine.text.toString(), artistLine.text.toString(), sleeve, palette)
         total = (item?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
         duration.text = if (total > 0) stamp(total) else "–:––"
         scrubbing = false
@@ -149,6 +243,11 @@ class LockPlayerActivity : Activity() {
     }
 
     private fun stateChanged(state: PlaybackState?) {
+        if (automatic && state != null && (state.state == PlaybackState.STATE_STOPPED ||
+            state.state == PlaybackState.STATE_ERROR || state.state == PlaybackState.STATE_NONE)) {
+            finish()
+            return
+        }
         playback = state
         val playing = state?.state == PlaybackState.STATE_PLAYING
         val busy = state?.state == PlaybackState.STATE_BUFFERING || state?.state == PlaybackState.STATE_CONNECTING
@@ -162,13 +261,17 @@ class LockPlayerActivity : Activity() {
         toggle.contentDescription = if (busy) "Loading" else if (playing) "Pause" else "Play"
         toggle.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
         for (button in listOf(previous, toggle, next)) button.alpha = if (button.isEnabled) 1f else 0.4f
+        refresh()
+    }
+
+    private fun refresh() {
         handler.removeCallbacks(tick)
         tick.run()
     }
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!active) return
+            if (!active || !resumed || !interactive || isFinishing) return
             val state = playback
             val running = state?.state == PlaybackState.STATE_PLAYING
             val position = if (state == null) 0L else {
@@ -182,6 +285,7 @@ class LockPlayerActivity : Activity() {
                 seek.progress = (fraction * seek.max).roundToInt()
             }
             tape.update(fraction, if (motion) (position % 4000) * 0.09f else 0f, running)
+            video.update(mediaId, position, running, motion)
             if (running) handler.postDelayed(this, if (motion) 60L else 1000L)
         }
     }
@@ -203,17 +307,41 @@ class LockPlayerActivity : Activity() {
             imageTintList = ColorStateList.valueOf(if (primary) paper else ink)
             val fill = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (primary) tint else if (silver) 0xffdfdce8.toInt() else 0xff282a31.toInt())
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = when {
+                    primary && silver -> intArrayOf(0xff9573ce.toInt(), tint, 0xff47217d.toInt())
+                    primary -> intArrayOf(0xffffe891.toInt(), tint, 0xffec9820.toInt())
+                    silver -> intArrayOf(0xffffffff.toInt(), 0xffe5e4ed.toInt(), 0xffcbc9d6.toInt())
+                    else -> intArrayOf(0xff4d5058.toInt(), 0xff292b31.toInt(), 0xff202125.toInt())
+                }
+                setStroke(dp(1), if (silver) 0x55ffffff else 0x25ffffff)
             }
             background = RippleDrawable(ColorStateList.valueOf(0x33909090), fill, null)
+            elevation = dp(if (primary) 7 else 3).toFloat()
             isFocusable = true
             setOnClickListener { action() }
         }
 
     private fun buildFace() {
         val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                if (silver) intArrayOf(0xfffcfbff.toInt(), paper, 0xffdadce4.toInt())
+                else intArrayOf(0xff111216.toInt(), 0xff26272d.toInt(), paper))
+        }
+        cover = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        video = CassetteVideo(this)
+        root.addView(cover, MATCH_PARENT, MATCH_PARENT)
+        root.addView(video.view, MATCH_PARENT, MATCH_PARENT)
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                if (silver) intArrayOf(0xeef9f9ff.toInt(), 0xaff7f6ff.toInt(), 0xf0efedf5.toInt())
+                else intArrayOf(0xd3090b16.toInt(), 0x88080910.toInt(), 0xe80b0c13.toInt()))
+        }, MATCH_PARENT, MATCH_PARENT)
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(paper)
             fitsSystemWindows = true
             isFillViewport = true
         }
@@ -224,8 +352,10 @@ class LockPlayerActivity : Activity() {
         }
         scroll.addView(page, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val bar = FrameLayout(this)
+        battery = label(13f, ink).apply { typeface = Typeface.MONOSPACE }
+        bar.addView(battery, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
         bar.addView(label(12f, dim).apply {
-            text = "PAATTU   /   STEREO"
+            text = "P A A T T U"
             letterSpacing = 0.15f
             typeface = Typeface.DEFAULT_BOLD
         }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
@@ -267,7 +397,7 @@ class LockPlayerActivity : Activity() {
             letterSpacing = -0.055f
             includeFontPadding = false
         })
-        tape = Cassette(this, silver, tint)
+        tape = Cassette(this, silver)
         left.addView(tape, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(if (wide) 4 else 22)
             bottomMargin = dp(if (wide) 0 else 18)
@@ -281,8 +411,8 @@ class LockPlayerActivity : Activity() {
         right.addView(titleLine)
         right.addView(artistLine)
         val timeline = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        elapsed = label(12f, dim)
-        duration = label(12f, dim)
+        elapsed = label(13f, ink).apply { typeface = Typeface.DEFAULT_BOLD }
+        duration = label(13f, ink).apply { typeface = Typeface.DEFAULT_BOLD }
         timeline.addView(elapsed)
         seek = SeekBar(this).apply {
             max = 1000
@@ -320,29 +450,67 @@ class LockPlayerActivity : Activity() {
         })
         controls.addView(next, LayoutParams(dp(54), dp(54)))
         right.addView(controls, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
-        setContentView(scroll)
+        root.addView(scroll, MATCH_PARENT, MATCH_PARENT)
+        setContentView(root)
     }
 }
 
-// The tape pack migrates between the two hubs as the song advances. Drawing in
-// label coordinates keeps the reel teeth aligned even on very narrow displays.
-private class Cassette(context: Context, private val silver: Boolean, private val accent: Int) : View(context) {
-    private val ink = 0xff191920.toInt()
-    private val steel = 0xffc8c9cd.toInt()
-    private val strip = if (silver) 0xffdfdce9.toInt() else 0xffffc639.toInt()
-    private val shell = if (silver) 0xffd3d2d4.toInt() else 0xff35363c.toInt()
-    private val rim = if (silver) 0xfffefdfd.toInt() else 0xff54545b.toInt()
-    private val lettering = if (silver) ink else Color.WHITE
+private class AndroidTape(private val canvas: Canvas, private val image: Bitmap? = null) : TapeSurface {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val face = LinearGradient(0f, 0f, 0f, 224f, rim, shell, Shader.TileMode.CLAMP)
-    private val tray = Path().apply {
-        moveTo(56f, 210f)
-        lineTo(72f, 166f)
-        lineTo(288f, 166f)
-        lineTo(304f, 210f)
-        close()
-    }
     private val bold = Typeface.create("sans-serif-black", Typeface.NORMAL)
+
+    override fun sleeve(x: Float, y: Float, side: Float) {
+        image ?: return
+        canvas.drawBitmap(image, null as Rect?, RectF(x, y, x + side, y + side), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    override fun script(text: String, x: Float, baseline: Float, size: Float, width: Float, color: Long) {
+        val pen = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("cursive", if (size > 12) Typeface.BOLD else Typeface.NORMAL)
+            textSize = size
+            this.color = color.toInt()
+        }
+        val line = TextUtils.ellipsize(text.replace('\n', ' '), pen, width, TextUtils.TruncateAt.END)
+        canvas.drawText(line, 0, line.length, x, baseline, pen)
+    }
+
+    private fun fill(y: Float, h: Float, top: Long, bottom: Long) {
+        brush.color = top.toInt()
+        brush.shader = if (top == bottom) null else
+            LinearGradient(0f, y, 0f, y + h, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP)
+    }
+
+    override fun panel(x: Float, y: Float, w: Float, h: Float, r: Float, top: Long, bottom: Long) {
+        fill(y, h, top, bottom)
+        canvas.drawRoundRect(x, y, x + w, y + h, r, r, brush)
+    }
+
+    override fun disc(x: Float, y: Float, r: Float, top: Long, bottom: Long) {
+        fill(y - r, r * 2f, top, bottom)
+        canvas.drawCircle(x, y, r, brush)
+    }
+
+    override fun label(s: String, x: Float, y: Float, size: Float, color: Long, heavy: Boolean) {
+        brush.shader = null
+        brush.color = color.toInt()
+        brush.typeface = if (heavy) bold else Typeface.MONOSPACE
+        brush.textSize = size
+        canvas.drawText(s, x, y, brush)
+    }
+
+    override fun save() { canvas.save() }
+    override fun restore() { canvas.restore() }
+    override fun clip(x: Float, y: Float, w: Float, h: Float) { canvas.clipRect(x, y, x + w, y + h) }
+    override fun turn(degrees: Float, x: Float, y: Float) { canvas.rotate(degrees, x, y) }
+}
+
+private class Cassette(context: Context, silver: Boolean) : View(context) {
+    private val art = TapeArt(silver)
+    private var title = ""
+    private var artist = ""
+    private var sleeve: Bitmap? = null
+    private var palette: TapePalette? = null
+    private var base: android.graphics.Bitmap? = null
     private var fraction = 0f
     private var angle = 0f
     private var running = false
@@ -360,80 +528,39 @@ private class Cassette(context: Context, private val silver: Boolean, private va
         setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        renderShell(w, h)
+    }
+
+    fun song(name: String, credit: String, image: Bitmap?, colors: TapePalette?) {
+        title = name
+        artist = credit
+        sleeve = image
+        palette = colors
+        renderShell(width, height)
+        invalidate()
+    }
+
+    private fun renderShell(w: Int, h: Int) {
+        val scale = minOf(w / 360f, h / 224f)
+        if (scale <= 0f) return
+        base = android.graphics.Bitmap.createBitmap((360f * scale).roundToInt().coerceAtLeast(1),
+            h, android.graphics.Bitmap.Config.ARGB_8888).also {
+            val backdrop = Canvas(it)
+            backdrop.scale(scale, scale)
+            art.shell(AndroidTape(backdrop, sleeve), title, artist, palette)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
+        val backdrop = base ?: return
         val scale = minOf(width / 360f, height / 224f)
         canvas.save()
         canvas.translate((width - 360 * scale) / 2, 0f)
+        canvas.drawBitmap(backdrop, 0f, 0f, null)
         canvas.scale(scale, scale)
-        fun box(x: Float, y: Float, w: Float, h: Float, radius: Float, color: Int) {
-            brush.color = color
-            canvas.drawRoundRect(x, y, x + w, y + h, radius, radius, brush)
-        }
-        fun circle(x: Float, y: Float, r: Float, color: Int) {
-            brush.color = color
-            canvas.drawCircle(x, y, r, brush)
-        }
-        fun text(value: String, x: Float, y: Float, size: Float, color: Int, heavy: Boolean = false) {
-            brush.typeface = if (heavy) bold else Typeface.MONOSPACE
-            brush.color = color
-            brush.textSize = size
-            canvas.drawText(value, x, y, brush)
-        }
-        box(6f, 9f, 348f, 211f, 17f, 0x33000000)
-        box(4f, 4f, 352f, 211f, 16f, ink)
-        brush.shader = face
-        box(5f, 3f, 350f, 209f, 15f, Color.WHITE)
-        brush.shader = null
-        box(10f, 8f, 340f, 198f, 12f, shell)
-        box(25f, 20f, 310f, 136f, 10f, ink)
-        box(27f, 22f, 306f, 132f, 9f, strip)
-        box(38f, 31f, 24f, 22f, 4f, ink)
-        text("A", 44f, 47f, 15f, Color.WHITE, true)
-        text("PAATTU", 72f, 48f, 19f, ink, true)
-        text(if (silver) "METAL" else "CHROME", 209f, 46f, 11f, ink)
-        text("90", 282f, 49f, 23f, ink, true)
-        box(37f, 59f, 286f, 2f, 1f, ink)
-        box(37f, 64f, 286f, 1f, 0.5f, ink)
-        box(55f, 72f, 250f, 65f, 32f, ink)
-        box(142f, 88f, 76f, 33f, 5f, 0xff777984.toInt())
-        box(145f, 91f, 70f, 27f, 3f, 0xffd1ced0.toInt())
-        canvas.save()
-        canvas.clipRect(145f, 91f, 215f, 118f)
-        circle(99f, 104f, 45f + 33f * (1f - fraction), 0xff342626.toInt())
-        circle(261f, 104f, 45f + 33f * fraction, 0xff342626.toInt())
-        canvas.restore()
-        for (i in 0..10) box(145f + 7f * i, 124f, 1f, if (i % 5 == 0) 6f else 3f, 0f, steel)
-        for (side in 0..1) {
-            val x = if (side == 0) 99f else 261f
-            circle(x, 104f, 29f, if (silver) accent else 0xff4f5056.toInt())
-            circle(x, 104f, 25f, 0xff0b0b0e.toInt())
-            circle(x, 104f, 20.5f, steel)
-            circle(x, 104f, 16f, ink)
-            canvas.save()
-            canvas.rotate(angle, x, 104f)
-            repeat(6) {
-                box(x - 3f, 85f, 6f, 8f, 1f, steel)
-                canvas.rotate(60f, x, 104f)
-            }
-            canvas.restore()
-        }
-        text("HIGH FIDELITY   /   STEREO", 110f, 149f, 9f, ink)
-        brush.color = if (silver) 0xffbbbabe.toInt() else 0xff26272c.toInt()
-        canvas.drawPath(tray, brush)
-        circle(94f, 190f, 8f, ink)
-        circle(266f, 190f, 8f, ink)
-        box(117f, 178f, 19f, 19f, 4f, ink)
-        box(224f, 178f, 19f, 19f, 4f, ink)
-        circle(158f, 187f, 3.2f, if (running) accent else 0xff808087.toInt())
-        text(if (running) "PLAY" else "HOLD", 170f, 191f, 10f, lettering)
-        for (i in 0..3) {
-            val x = if (i % 2 == 0) 19f else 341f
-            val y = if (i < 2) 17f else 196f
-            circle(x, y, 5f, ink)
-            circle(x, y, 3.7f, 0xff77777d.toInt())
-            box(x - 3f, y - 0.8f, 6f, 1.6f, 0.4f, ink)
-            box(x - 0.8f, y - 3f, 1.6f, 6f, 0.4f, ink)
-        }
+        art.transport(AndroidTape(canvas), fraction, angle, running)
         canvas.restore()
     }
 }

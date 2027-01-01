@@ -219,7 +219,15 @@ class NowPlayingPage extends StatelessWidget {
     final theme = Theme.of(context);
     final settings = app.settings;
     final style = settings.nowPlayingStyle;
-    if (style == NowPlayingStyle.scene && !settings.videoMode) return ScenePlayer(app: app, track: track);
+    if (style == NowPlayingStyle.scene) {
+      return SongVideoHost(
+        app: app,
+        track: track,
+        enabled: settings.videoBackground || settings.videoMode,
+        big: settings.videoMode,
+        child: ScenePlayer(app: app, track: track),
+      );
+    }
     final wide = MediaQuery.sizeOf(context).width > 760;
     final bar = SizedBox(
       height: _barHeight,

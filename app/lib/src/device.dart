@@ -14,6 +14,29 @@ const _channel = MethodChannel('dev.paattu.paattu/device');
 /// Whether Paattu runs on a TV (Android TV, Google TV, a TV box).
 bool onTv = false;
 
+/// Keep stream details inside the current process. Never print the URL or headers.
+Future<void> offerCassetteVideo(Map<String, Object>? source) async {
+  if (!Platform.isAndroid || onTv) return;
+  try {
+    await _channel.invokeMethod<void>('cassetteVideo', source);
+  } on PlatformException {
+    problemLog.warn('Cassette video unavailable');
+  } on MissingPluginException {
+    // No native surface on this host. The cassette retains its album cover.
+  }
+}
+
+Future<void> setAutomaticCassette(String theme) async {
+  if (!Platform.isAndroid || onTv) return;
+  try {
+    await _channel.invokeMethod<void>('autoCassette', theme);
+  } on PlatformException catch (error) {
+    problemLog.warn('Automatic cassette: ${error.code}');
+  } on MissingPluginException {
+    problemLog.warn('Automatic cassette unavailable');
+  }
+}
+
 /// Find out once, at the start, before the settings are read.
 Future<void> detectDevice() async {
   if (!Platform.isAndroid) return;

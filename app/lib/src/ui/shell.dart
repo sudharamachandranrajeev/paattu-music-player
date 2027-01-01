@@ -3,10 +3,12 @@
 // per tab, and the mini player.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../device.dart';
 import 'glass.dart';
 import 'home_page.dart';
 import 'library_page.dart';
@@ -25,18 +27,48 @@ class PaattuApp extends StatefulWidget {
   State<PaattuApp> createState() => _PaattuAppState();
 }
 
-class _PaattuAppState extends State<PaattuApp> {
+class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
   StreamSubscription<String>? _messages;
+  StreamSubscription<bool>? _playback;
+  String? _sent;
+
+  void _syncCassette() {
+    final settings = widget.state.settings;
+    final theme = settings.autoCassette && widget.state.player.playing ? settings.lockPlayer : 'off';
+    if (theme == _sent) return;
+    _sent = theme;
+    unawaited(setAutomaticCassette(theme));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _sent = null;
+      _syncCassette();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _messages = widget.state.player.messages.stream.listen(widget.state.toast);
+    if (Platform.isAndroid && !onTv) {
+      WidgetsBinding.instance.addObserver(this);
+      widget.state.settings.addListener(_syncCassette);
+      _playback = widget.state.player.playingStream.listen((_) => _syncCassette());
+      _syncCassette();
+    }
   }
 
   @override
   void dispose() {
     _messages?.cancel();
+    if (_playback != null) {
+      _playback!.cancel();
+      widget.state.settings.removeListener(_syncCassette);
+      WidgetsBinding.instance.removeObserver(this);
+      unawaited(setAutomaticCassette('off'));
+    }
     super.dispose();
   }
 

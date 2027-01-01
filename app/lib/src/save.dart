@@ -9,6 +9,10 @@ import 'dart:io';
 
 final _writing = <String, Future<void>>{};
 final _flushes = <Future<void> Function()>[];
+// Only the three user documents participate. A failed cover/lyrics cache
+// write must never prevent an update. Retry from current data, not stale JSON.
+final _documents = <String, Future<void> Function()>{};
+final _unsaved = <String>{};
 
 /// Put [text] in [file] whole: written to a file of its own beside it, then
 /// moved over it, so neither a crash nor a save at the same moment (the
@@ -41,7 +45,11 @@ Future<void> _write(File file, Future<void> Function(File tmp) write) {
     await tmp.rename(path);
   });
   // The next save runs whether or not this one failed.
-  final settled = done.then<void>((_) {}, onError: (Object _) {});
+  final settled = done.then<void>((_) {
+    _unsaved.remove(path);
+  }, onError: (Object _) {
+    if (_documents.containsKey(path)) _unsaved.add(path);
+  });
   _writing[path] = settled;
   unawaited(settled.then((_) {
     if (identical(_writing[path], settled)) _writing.remove(path);
@@ -99,6 +107,19 @@ Future<void> _encodeGently(Object? value, IOSink sink) async {
 
 /// [flush] saves what is waiting to be saved; [saveEverything] calls it.
 void saveBeforeClosing(Future<void> Function() flush) => _flushes.add(flush);
+
+void protectOnUpdate(File file, Future<void> Function() save) {
+  _documents[file.path] = save;
+}
+
+/// Retry documents that failed earlier and refuse installer handoff if a
+/// pending or in-flight save fails. Backgrounding remains best-effort.
+Future<void> saveBeforeUpdate() async {
+  await Future.wait([for (final path in _unsaved.toList()) _documents[path]!()]);
+  await Future.wait([for (final flush in _flushes) flush()]);
+  await Future.wait(_writing.values.toList());
+  if (_unsaved.isNotEmpty) throw const FileSystemException('Unsaved changes');
+}
 
 /// Everything waiting to be saved, saved now: the app is closing, or going
 /// to the background where the phone may end it.

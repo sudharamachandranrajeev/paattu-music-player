@@ -113,12 +113,21 @@ class PaattuTheme {
           borderSide: BorderSide(color: accent, width: 1.5),
         ),
       ),
+      switchTheme: scheme.porcelain ? SwitchThemeData(
+        thumbColor: const WidgetStatePropertyAll(Color(0xfffcfdff)),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? accent : const Color(0xff9baac3)),
+      ) : null,
       sliderTheme: SliderThemeData(
+        trackShape: scheme.porcelain ? const PorcelainTrack() : null,
         activeTrackColor: accent,
-        thumbColor: foreground,
+        thumbColor: scheme.porcelain ? Colors.white : foreground,
         inactiveTrackColor: muted.withValues(alpha: 0.25),
-        trackHeight: 3,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+        trackHeight: scheme.porcelain ? 6 : 3,
+        thumbShape: scheme.porcelain
+            ? const RoundSliderThumbShape(enabledThumbRadius: 10, elevation: 5, pressedElevation: 2)
+            : const RoundSliderThumbShape(enabledThumbRadius: 7),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -249,7 +258,8 @@ enum NowPlayingStyle {
   video('Video first', "The cover makes way for the song's video when there is one"),
   full('Full picture', 'The picture fills the top of the screen, sharp, with the video over it'),
   record('Record', 'The cover on a record that turns while the song plays'),
-  scene('Horizon', 'A painted landscape with a waveform you can scrub');
+  // Preserve the on-disk name for listeners who selected Horizon.
+  scene('Cinematic', 'Song artwork, video and lyrics. Tap the artwork to hide the controls.');
 
   const NowPlayingStyle(this.label, this.description);
   final String label;
@@ -320,7 +330,19 @@ class Settings extends ChangeNotifier {
     'silver' => 'silver',
     _ => 'system',
   };
-  set lockPlayer(String value) => _set('lockPlayer', value);
+  set lockPlayer(String value) {
+    if (lockPlayer == 'system' || (value != 'graphite' && value != 'silver')) _data.remove('autoCassette');
+    _set('lockPlayer', value);
+  }
+
+  bool get autoCassette => lockPlayer != 'system' && _data['autoCassette'] == true;
+  set autoCassette(bool enabled) => _set('autoCassette', enabled && lockPlayer != 'system');
+
+  bool get cassetteVideo => _data['cassetteVideo'] != false;
+  set cassetteVideo(bool enabled) => _set('cassetteVideo', enabled);
+
+  bool get allowCassetteVideo => lockPlayer != 'system' && cassetteVideo &&
+      videoBackground && videoBlur > 0 && !saveData;
 
   /// Where songs come from: one site (YouTube unless chosen otherwise) or
   /// 'all' of them. A song that won't play is still looked for on the others.
@@ -361,7 +383,8 @@ class Settings extends ChangeNotifier {
   set videoBlur(int level) => _set('videoBlur', level.clamp(0, 100));
 
   /// Now Playing and the mini player take their colours from the song's cover.
-  bool get coverColors => _data['coverColors'] == true;
+  bool get coverColors => _data['coverColors'] == true ||
+      (_data['coverColors'] == null && nowPlayingStyle == NowPlayingStyle.scene);
   set coverColors(bool on) => _set('coverColors', on);
 
   /// The cover's subject lifted out of the picture, tilting in 3D (on unless turned off).

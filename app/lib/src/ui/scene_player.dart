@@ -1,323 +1,634 @@
 part of 'now_playing.dart';
 
-/// A painted evening on the lake. The landscape stays still when the
-/// transport ticks, and the scrubber follows the recording's actual levels.
-class ScenePlayer extends StatelessWidget {
+/// The foreground and its soft, full-bleed reflection always come from the
+/// playing song. The enclosing SongVideoHost owns the sole silent decoder.
+class ScenePlayer extends StatefulWidget {
   const ScenePlayer({super.key, required this.app, required this.track});
-
   final AppState app;
   final Json track;
-  static const _ink = Color(0xff222744);
-  static const _rose = Color(0xffff9b9e);
+
+  @override
+  State<ScenePlayer> createState() => _ScenePlayerState();
+}
+
+class _ScenePlayerState extends State<ScenePlayer> with SingleTickerProviderStateMixin {
+  late final _breath = AnimationController(vsync: this, duration: const Duration(seconds: 18));
+  bool _immersive = false;
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
+
+  void _toggle() => setState(() => _immersive = !_immersive);
 
   @override
   Widget build(BuildContext context) {
-    final player = app.player;
+    final app = widget.app;
+    final track = widget.track;
+    final settings = app.settings;
     final theme = Theme.of(context);
-    final colors = const ColorScheme.dark(
-      surface: _ink,
+    final palette = theme.colorScheme;
+    final video = settings.videoMode;
+    final motion = !MediaQuery.disableAnimationsOf(context);
+    final playing = app.player.playing;
+    if (playing && motion && !_breath.isAnimating) {
+      _breath.repeat(reverse: true);
+    } else if ((!motion || !playing) && _breath.isAnimating) {
+      _breath.stop();
+    }
+    // Use the cover palette, lifting dark accents for white-on-dark playback
+    // controls and keeping a sufficiently deep ink for the play symbol.
+    final base = HSLColor.fromColor(palette.primary);
+    final accent = base.withLightness(base.lightness.clamp(.74, .86)).toColor();
+    final ink = Color.lerp(const Color(0xff090b11), palette.primary, .14)!;
+    final colors = ColorScheme.dark(
+      primary: accent,
+      onPrimary: ink,
+      secondary: palette.secondary,
+      surface: ink,
       onSurface: Colors.white,
-      primary: _rose,
-      onPrimary: _ink,
-      secondary: Color(0xfffcd4bf),
-      onSurfaceVariant: Color(0xffc9cce5),
+      onSurfaceVariant: Colors.white70,
     );
-    final header = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
-            onPressed: () => Navigator.pop(context),
-          ),
-          Expanded(
-            child: StreamBuilder<String>(
-              stream: player.quality,
-              initialData: player.quality.value,
-              builder: (context, snap) => Text(
-                [siteName(trackSite(track)), if ((snap.data ?? '').isNotEmpty) snap.data!].join('  ·  '),
-                style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+    final header = Row(
+      children: [
+        IconButton(
+          tooltip: 'Close',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 31),
+        ),
+        Expanded(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _ModeSwitch(video: video, onChanged: (enabled) => settings.videoMode = enabled),
             ),
           ),
-          IconButton(
-            tooltip: 'More',
-            icon: const Icon(Icons.more_horiz_rounded),
-            onPressed: () => showTrackMenu(context, track),
-          ),
-        ],
-      ),
+        ),
+        IconButton(
+          tooltip: 'More',
+          icon: const Icon(Icons.more_horiz_rounded),
+          onPressed: () => showTrackMenu(context, track),
+        ),
+      ],
     );
-    final lyrics = app.settings.lyricsShown
-        ? Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: CoverLyrics(app: app, track: track),
-          )
-        : const SizedBox.shrink();
     return Theme(
       data: theme.copyWith(
         colorScheme: colors,
+        bottomSheetTheme: theme.bottomSheetTheme.copyWith(
+          backgroundColor: ink,
+          modalBackgroundColor: ink,
+          dragHandleColor: Colors.white54,
+        ),
+        popupMenuTheme: theme.popupMenuTheme.copyWith(color: ink),
         textTheme: theme.textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white),
         iconTheme: const IconThemeData(color: Colors.white),
         iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(foregroundColor: Colors.white)),
+        sliderTheme: theme.sliderTheme.copyWith(
+          trackShape: const RoundedRectSliderTrackShape(),
+          activeTrackColor: accent,
+          thumbColor: Colors.white,
+          inactiveTrackColor: Colors.white24,
+          trackHeight: 2,
+        ),
       ),
-      child: Scaffold(
-        backgroundColor: _ink,
-        body: LayoutBuilder(
-          builder: (context, bounds) {
-            final side = bounds.maxWidth > bounds.maxHeight && bounds.maxWidth >= 640;
-            final controlsWidth = side ? min(478.0, bounds.maxWidth * .51) : min(bounds.maxWidth, 510.0);
-            final artworkHeight = side
-                ? bounds.maxHeight
-                : min(bounds.maxHeight, max(bounds.maxHeight * .56, bounds.maxHeight - 220));
-            final controls = SizedBox(
-              width: controlsWidth,
-              child: _SceneControls(app: app, track: track, compact: side && bounds.maxHeight < 430),
-            );
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: null,
-                  right: side ? controlsWidth - 30 : 0,
-                  height: artworkHeight,
-                  child: RepaintBoundary(
-                    child: CustomPaint(painter: _LakePainter(side: side)),
-                  ),
+      child: PopScope(
+        canPop: !_immersive,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && _immersive) _toggle();
+        },
+        child: Scaffold(
+          backgroundColor: ink,
+          body: LayoutBuilder(
+            builder: (context, bounds) {
+              final side = bounds.maxWidth > bounds.maxHeight && bounds.maxWidth >= 620;
+              final compact = side ? bounds.maxHeight < 460 : bounds.maxHeight < 730 || bounds.maxWidth < 360;
+              final panel = _SceneControls(app: app, track: track, compact: compact, hide: _toggle);
+              final duration = motion ? const Duration(milliseconds: 580) : Duration.zero;
+              final coverKey = ValueKey((trackKey(track), trackArt(track, large: true)));
+              final art = trackArt(track, large: true);
+              final fallback = trackArtFallback(track);
+              Widget image(String? uri, Widget Function() otherwise) => uri == null || uri.isEmpty
+                  ? otherwise()
+                  : Image.network(
+                      uri,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, _, _) => otherwise(),
+                    );
+              final softArt = RepaintBoundary(
+                key: coverKey,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 25, sigmaY: 25, tileMode: TileMode.clamp),
+                  child: image(art, () => image(fallback, () => const SizedBox.expand())),
                 ),
-                if (app.settings.lyricsShown)
-                  const IgnorePointer(
+              );
+              final backdrop = AnimatedSwitcher(
+                duration: duration,
+                layoutBuilder: (current, past) => Stack(fit: StackFit.expand, children: [...past, ?current]),
+                child: softArt,
+              );
+              final sleeve = AnimatedSwitcher(
+                duration: duration,
+                layoutBuilder: (current, past) => Stack(fit: StackFit.expand, children: [...past, ?current]),
+                child: RepaintBoundary(
+                  key: coverKey,
+                  child: art == null
+                      ? _SongLettering(track: track, accent: accent, ink: ink)
+                      : !video && settings.coverDepth && motion
+                          ? DepthCover(track: track, playing: playing, radius: 22)
+                          : TrackCover(track, size: null, large: true, radius: video ? 0 : 22),
+                ),
+              );
+              final stage = LayoutBuilder(
+                builder: (context, box) {
+                  final words = settings.lyricsShown;
+                  final lyricHeight = words
+                      ? min(box.maxHeight * .49, min(199.0, max(125.0, box.maxHeight * .34)))
+                      : 0.0;
+                  final fullVideo = video && _immersive && side;
+                  final available = fullVideo
+                      ? box.maxHeight
+                      : max(0.0, box.maxHeight - lyricHeight + (words ? 9 : 0));
+                  final ratio = video ? 16 / 9 : 1.0;
+                  final width = min(
+                    box.maxWidth *
+                        (_immersive
+                            ? 1
+                            : video
+                            ? .97
+                            : .85),
+                    available * ratio,
+                  );
+                  final screen = ClipRRect(
+                    borderRadius: BorderRadius.circular(video ? 16 : 22),
                     child: DecoratedBox(
-                      decoration: BoxDecoration(gradient: LinearGradient(
-                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                        colors: [Color(0x50222744), Color(0x98222744), Color(0x00222744)],
-                        stops: [0, .16, .45],
-                      )),
-                    ),
-                  ),
-                SafeArea(
-                  child: side
-                      ? Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  header,
-                                  Expanded(
-                                    child: Align(alignment: Alignment.topCenter, child: lyrics),
-                                  ),
-                                ],
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(video ? 16 : 22),
+                        border: Border.all(color: Colors.white24, width: .9),
+                      ),
+                      child: video
+                          ? SongVideoCard(cover: sleeve)
+                          : motion && !settings.coverDepth && art != null
+                          ? AnimatedBuilder(
+                              animation: _breath,
+                              child: sleeve,
+                              builder: (_, child) => Transform.scale(
+                                scale: 1 + .035 * Curves.easeInOut.transform(_breath.value),
+                                child: child,
                               ),
-                            ),
-                            SingleChildScrollView(child: controls),
-                          ],
-                        )
-                      : LayoutBuilder(
-                          builder: (context, box) {
-                            return SingleChildScrollView(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(minHeight: box.maxHeight),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
-                                      children: [
-                                        header,
-                                        SizedBox(height: min(130.0, box.maxHeight * .15), child: lyrics),
+                            )
+                          : sleeve,
+                    ),
+                  );
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: _immersive ? 'Show controls' : 'Hide controls',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _toggle,
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: SizedBox(
+                              height: available,
+                              child: Center(
+                                child: SizedBox(
+                                  width: width,
+                                  height: width / ratio,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(22),
+                                      boxShadow: [
+                                        BoxShadow(color: accent.withValues(alpha: .17), blurRadius: 45),
+                                        const BoxShadow(
+                                          color: Colors.black45,
+                                          offset: Offset(0, 14),
+                                          blurRadius: 24,
+                                        ),
                                       ],
                                     ),
-                                    controls,
-                                  ],
+                                    child: screen,
+                                  ),
                                 ),
                               ),
-                            );
-                          },
+                            ),
+                          ),
                         ),
-                ),
-              ],
-            );
-          },
+                      ),
+                      if (fullVideo && words)
+                        const IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.transparent, Color(0xd9000000)],
+                                stops: [.39, .91],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (words)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: lyricHeight,
+                          child: CoverLyrics(app: app, track: track),
+                        ),
+                    ],
+                  );
+                },
+              );
+              final left = Column(
+                children: [
+                  if (!_immersive)
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), child: header),
+                  Expanded(child: stage),
+                ],
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color.lerp(ink, palette.primary, .62)!,
+                          ink,
+                          Color.lerp(ink, palette.secondary, .4)!,
+                        ],
+                      ),
+                    ),
+                  ),
+                  AnimatedBuilder(
+                    animation: _breath,
+                    child: backdrop,
+                    builder: (_, child) => Transform.scale(
+                      scale: motion ? 1.07 + .085 * Curves.easeInOut.transform(_breath.value) : 1,
+                      child: child,
+                    ),
+                  ),
+                  if (!video && settings.videoBackground) SongVideo(blur: settings.videoBlur * (side ? 1.2 : .4)),
+                  // Keep words readable even over a bright, rapidly changing film.
+                  // A bright cover needs proportionally more shade at the baseline.
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: .55),
+                          ink.withValues(alpha: .24),
+                          ink.withValues(
+                            alpha: settings.lyricsShown ? .77 + .14 * palette.primary.computeLuminance() : .49,
+                          ),
+                          ink.withValues(alpha: .84),
+                        ],
+                        stops: side || _immersive ? const [0, .35, .72, 1] : const [0, .24, .48, 1],
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    child: side
+                        ? Row(
+                            children: [
+                              Expanded(child: left),
+                              if (!_immersive)
+                                SingleChildScrollView(
+                                  child: SizedBox(
+                                    width: (bounds.maxWidth * .45).clamp(292.0, 460.0),
+                                    child: Padding(padding: const EdgeInsets.all(9), child: panel),
+                                  ),
+                                ),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              Expanded(child: left),
+                              if (!_immersive)
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: bounds.maxHeight * (compact ? .52 : .44),
+                                    maxWidth: 540,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(compact ? 8 : 14, 4, compact ? 8 : 14, 12),
+                                      child: panel,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                  if (_immersive)
+                    SafeArea(
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: IconButton(
+                            tooltip: 'Show controls',
+                            onPressed: _toggle,
+                            icon: const Icon(Icons.fullscreen_exit_rounded),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
 
-class _SceneControls extends StatelessWidget {
-  const _SceneControls({required this.app, required this.track, required this.compact});
+/// For local files with no artwork, let the song's own title fill the sleeve.
+class _SongLettering extends StatelessWidget {
+  const _SongLettering({required this.track, required this.accent, required this.ink});
+  final Json track;
+  final Color accent;
+  final Color ink;
 
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: DecoratedBox(
+      decoration: BoxDecoration(gradient: LinearGradient(
+        begin: Alignment.topLeft, end: Alignment.bottomRight,
+        colors: [Color.lerp(ink, accent, .32)!, ink],
+      )),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(width: 240, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.graphic_eq_rounded, size: 34, color: accent),
+              const SizedBox(height: 12),
+              Text(trackTitle(track), maxLines: 4, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 38, height: 1.1, color: Colors.white)),
+              const SizedBox(height: 10),
+              Text(trackSubtitle(track), maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16, color: accent)),
+            ],
+          )),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SceneControls extends StatelessWidget {
+  const _SceneControls({required this.app, required this.track, required this.compact, required this.hide});
   final AppState app;
   final Json track;
   final bool compact;
+  final VoidCallback hide;
 
   @override
   Widget build(BuildContext context) {
     final player = app.player;
     final theme = Theme.of(context);
-    final size = compact ? 60.0 : 76.0;
+    final size = compact ? 56.0 : 70.0;
     final loading = player.loading.value;
+    final accent = theme.colorScheme.primary;
+    final ink = theme.colorScheme.surface;
+    final radius = BorderRadius.circular(compact ? 26 : 32);
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0x00222744), ScenePlayer._ink, ScenePlayer._ink],
-          stops: [0, .26, 1],
-        ),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: const [BoxShadow(color: Color(0x42000000), blurRadius: 25, offset: Offset(0, 12))],
       ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(18, compact ? 8 : 26, 18, compact ? 4 : 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white30),
-                    boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 12, offset: Offset(0, 5))],
-                  ),
-                  child: TrackCover(track, size: compact ? 44 : 52, radius: 11),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        trackTitle(track),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white, fontSize: compact ? 19 : 22, fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        trackSubtitle(track),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Color(0xffdbdcee), fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                FavouriteButton(track),
-              ],
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: Colors.white.withValues(alpha: .18), width: .9),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [ink.withValues(alpha: .67), Color.lerp(ink, Colors.black, .26)!.withValues(alpha: .84)],
+              ),
             ),
-            SizedBox(height: compact ? 4 : 16),
-            _SceneSeek(key: ValueKey(trackKey(track)), player: player, track: track, loading: loading),
-            SizedBox(height: compact ? 4 : 14),
-            StreamBuilder<PlaybackState>(
-              stream: player.playbackState,
-              initialData: player.playbackState.value,
-              builder: (context, snapshot) {
-                final shuffle = snapshot.data?.shuffleMode == AudioServiceShuffleMode.all;
-                final repeat = snapshot.data?.repeatMode ?? AudioServiceRepeatMode.none;
-                return FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      IconButton(
-                        tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
-                        icon: Icon(Icons.shuffle_rounded, color: shuffle ? ScenePlayer._rose : Colors.white70),
-                        onPressed: player.toggleShuffle,
-                      ),
-                      IconButton(
-                        tooltip: 'Previous',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: player.skipToPrevious,
-                      ),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 16),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xffffb5aa), Color(0xffee647c)],
-                            ),
-                            border: Border.all(color: Colors.white38),
-                            boxShadow: const [
-                              BoxShadow(color: Color(0x79101531), blurRadius: 15, offset: Offset(5, 8)),
-                              BoxShadow(color: Color(0x305d729b), blurRadius: 12, offset: Offset(-4, -4)),
-                            ],
-                          ),
-                          child: SizedBox.square(
-                            dimension: size,
-                            child: IconButton(
-                              tooltip: player.playing ? 'Pause' : 'Play',
-                              iconSize: 38,
-                              onPressed: player.togglePlay,
-                              icon: loading
-                                  ? const SizedBox.square(
-                                      dimension: 26,
-                                      child: CircularProgressIndicator(strokeWidth: 2.5, color: ScenePlayer._ink),
-                                    )
-                                  : Icon(
-                                      player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                      color: ScenePlayer._ink,
-                                    ),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 14 : 21,
+              compact ? 12 : 20,
+              compact ? 14 : 21,
+              compact ? 4 : 10,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          StreamBuilder<String>(
+                            stream: player.quality,
+                            initialData: player.quality.value,
+                            builder: (context, snap) => Text(
+                              [
+                                siteName(trackSite(track)),
+                                if ((snap.data ?? '').isNotEmpty) snap.data!,
+                              ].join('  ·  '),
+                              style: TextStyle(
+                                fontSize: compact ? 10 : 11,
+                                letterSpacing: .3,
+                                color: accent,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
+                          Text(
+                            trackTitle(track),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: compact ? 18 : 21,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -.45,
+                            ),
+                          ),
+                          Text(
+                            trackSubtitle(track),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: .78),
+                              fontSize: compact ? 12 : 13,
+                            ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Next',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: player.skipToNext,
-                      ),
-                      IconButton(
-                        tooltip: switch (repeat) {
-                          AudioServiceRepeatMode.none => 'Repeat off',
-                          AudioServiceRepeatMode.one => 'Repeat this song',
-                          _ => 'Repeat the queue',
-                        },
-                        icon: Icon(
-                          repeat == AudioServiceRepeatMode.one ? Icons.repeat_one : Icons.repeat,
-                          color: repeat == AudioServiceRepeatMode.none ? Colors.white70 : ScenePlayer._rose,
-                        ),
-                        onPressed: player.cycleRepeat,
-                      ),
-                    ],
+                    ),
+                    FavouriteButton(track, size: compact ? 22 : 25),
+                  ],
+                ),
+                SizedBox(height: compact ? 0 : 8),
+                RepaintBoundary(
+                  child: _SceneSeek(
+                    key: ValueKey(trackKey(track)),
+                    player: player,
+                    track: track,
+                    loading: loading,
                   ),
-                );
-              },
-            ),
-            SizedBox(height: compact ? 6 : 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  tooltip: 'Video',
-                  icon: const Icon(Icons.movie_outlined),
-                  onPressed: () => app.settings.videoMode = true,
                 ),
-                RadioButton(track: track),
-                IconButton(
-                  tooltip: 'Sound',
-                  icon: Icon(Icons.equalizer, color: app.settings.sound.on ? theme.colorScheme.primary : null),
-                  onPressed: () => openSound(context),
+                if (!compact) const SizedBox(height: 4),
+                StreamBuilder<PlaybackState>(
+                  stream: player.playbackState,
+                  initialData: player.playbackState.value,
+                  builder: (context, snapshot) {
+                    final shuffle = snapshot.data?.shuffleMode == AudioServiceShuffleMode.all;
+                    final repeat = snapshot.data?.repeatMode ?? AudioServiceRepeatMode.none;
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          IconButton(
+                            tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
+                            icon: Icon(Icons.shuffle_rounded, color: shuffle ? accent : Colors.white70),
+                            onPressed: player.toggleShuffle,
+                          ),
+                          IconButton(
+                            tooltip: 'Previous',
+                            iconSize: 36,
+                            icon: const Icon(Icons.skip_previous_rounded),
+                            onPressed: player.skipToPrevious,
+                          ),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [Color.lerp(accent, Colors.white, .48)!, accent],
+                                ),
+                                border: Border.all(color: Colors.white38),
+                                boxShadow: [
+                                  BoxShadow(color: accent.withValues(alpha: .19), blurRadius: 22, spreadRadius: 2),
+                                  const BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4)),
+                                ],
+                              ),
+                              child: SizedBox.square(
+                                dimension: size,
+                                child: IconButton(
+                                  tooltip: player.playing ? 'Pause' : 'Play',
+                                  iconSize: 38,
+                                  onPressed: player.togglePlay,
+                                  icon: loading
+                                      ? SizedBox.square(
+                                          dimension: 26,
+                                          child: CircularProgressIndicator(strokeWidth: 2.5, color: ink),
+                                        )
+                                      : Icon(
+                                          player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                          color: ink,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Next',
+                            iconSize: 36,
+                            icon: const Icon(Icons.skip_next_rounded),
+                            onPressed: player.skipToNext,
+                          ),
+                          IconButton(
+                            tooltip: switch (repeat) {
+                              AudioServiceRepeatMode.none => 'Repeat off',
+                              AudioServiceRepeatMode.one => 'Repeat this song',
+                              _ => 'Repeat the queue',
+                            },
+                            icon: Icon(
+                              repeat == AudioServiceRepeatMode.one ? Icons.repeat_one : Icons.repeat,
+                              color: repeat == AudioServiceRepeatMode.none ? Colors.white70 : accent,
+                            ),
+                            onPressed: player.cycleRepeat,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-                const SleepTimerButton(),
-                IconButton(
-                  tooltip: 'Queue',
-                  icon: const Icon(Icons.queue_music_rounded),
-                  onPressed: () =>
-                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const QueuePage())),
+
+                SizedBox(height: compact ? 8 : 16),
+                const Divider(color: Colors.white12, height: 1),
+                if (!compact) const SizedBox(height: 4),
+                IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: IconButton.styleFrom(
+                      foregroundColor: Colors.white.withValues(alpha: .84),
+                      iconSize: 21,
+                    ),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, limits) => FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: max(240.0, limits.maxWidth),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            IconButton(
+                              tooltip: 'Hide controls',
+                              icon: const Icon(Icons.fullscreen_rounded),
+                              onPressed: hide,
+                            ),
+                            RadioButton(track: track),
+                            IconButton(
+                              tooltip: 'Sound',
+                              icon: Icon(
+                                Icons.equalizer,
+                                color: app.settings.sound.on ? theme.colorScheme.primary : null,
+                              ),
+                              onPressed: () => openSound(context),
+                            ),
+                            const SleepTimerButton(),
+                            IconButton(
+                              tooltip: 'Queue',
+                              icon: const Icon(Icons.queue_music_rounded),
+                              onPressed: () =>
+                                  Navigator.of(context)
+                                      .push(MaterialPageRoute<void>(builder: (_) => const QueuePage())),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
+                if (Theme.of(context).platform != TargetPlatform.android &&
+                    (MediaQuery.sizeOf(context).width < 640 ||
+                        MediaQuery.orientationOf(context) == Orientation.portrait ||
+                        MediaQuery.sizeOf(context).height >= 430))
+                  _VolumeBar(app: app),
               ],
             ),
-            if (!Platform.isAndroid && !compact) _VolumeBar(app: app),
-          ],
+          ),
         ),
       ),
     );
@@ -353,6 +664,7 @@ class _SceneSeekState extends State<_SceneSeek> {
   void didUpdateWidget(_SceneSeek oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.loading && !widget.loading) _load();
+    if (widget.loading) _drag = null;
   }
 
   Future<void> _load() async {
@@ -375,7 +687,7 @@ class _SceneSeekState extends State<_SceneSeek> {
             height: 48,
             width: double.infinity,
             child: CustomPaint(
-              painter: _SceneWaveform(_levels, fraction),
+              painter: _SceneWaveform(_levels, fraction, Theme.of(context).colorScheme.primary),
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   padding: EdgeInsets.zero,
@@ -398,7 +710,7 @@ class _SceneSeekState extends State<_SceneSeek> {
             ),
           ),
           DefaultTextStyle(
-            style: const TextStyle(fontFamily: 'Poppins', fontSize: 12, color: Color(0xffd4d8e9)),
+            style: const TextStyle(fontFamily: 'Poppins', fontSize: 12, color: Color(0xffe1e3eb)),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -414,7 +726,8 @@ class _SceneSeekState extends State<_SceneSeek> {
 }
 
 class _SceneWaveform extends CustomPainter {
-  const _SceneWaveform(this.levels, this.fraction);
+  const _SceneWaveform(this.levels, this.fraction, this.accent);
+  final Color accent;
   final List<int>? levels;
   final double fraction;
 
@@ -422,14 +735,14 @@ class _SceneWaveform extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = 3;
+      ..strokeWidth = 2.6;
     final n = max(1, (size.width / 5.5).floor());
     final samples = levels;
     final mid = size.height / 2;
     for (var i = 0; i < n; i++) {
       final t = (i + .5) / n;
       final x = size.width * t;
-      var height = 2.5;
+      var height = 1.5;
       if (samples != null && samples.isNotEmpty) {
         // Bounded sampling keeps repaint cost independent of the song's length.
         var sum = 0;
@@ -438,264 +751,19 @@ class _SceneWaveform extends CustomPainter {
         }
         height += (mid - 5) * pow(sum / 2040, 1.6);
       }
-      paint.color = t <= fraction ? const Color(0xffffaaa7) : const Color(0xff757d9f);
+      paint.color = t <= fraction ? accent : Colors.white38;
       canvas.drawLine(Offset(x, mid - height), Offset(x, mid + height), paint);
     }
     final x = size.width * fraction;
-    canvas.drawLine(Offset(x, 4), Offset(x, size.height - 4), paint..color = Colors.white);
+    if (samples == null || samples.isEmpty) {
+      canvas.drawCircle(Offset(x, mid), 8, paint..color = accent.withValues(alpha: .24));
+      canvas.drawCircle(Offset(x, mid), 4, paint..color = Colors.white);
+    } else {
+      canvas.drawLine(Offset(x, 4), Offset(x, size.height - 4), paint..color = Colors.white);
+    }
   }
 
   @override
-  bool shouldRepaint(_SceneWaveform old) => old.fraction != fraction || old.levels != levels;
-}
-
-/// Original landscape, painted in scene coordinates. Distant ridges and
-/// their reflections use the same contours, with quieter tones in the water.
-class _LakePainter extends CustomPainter {
-  const _LakePainter({required this.side});
-  final bool side;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final unit = min(w, h);
-    final horizon = h * .637;
-    final sun = Offset(w * .58, h * .435);
-    final radius = unit * .113;
-    final rect = Offset.zero & size;
-    canvas.save();
-    canvas.clipRect(rect);
-    void fill(Rect r, Gradient colors) => canvas.drawRect(r, Paint()..shader = colors.createShader(r));
-    fill(
-      rect,
-      const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xff353861), Color(0xff8175a6), Color(0xffef9eaa), Color(0xffffd8a9), Color(0xfff2a9aa)],
-        stops: [0, .20, .40, .57, 1],
-      ),
-    );
-    final rng = Random(437);
-    for (var i = 0; i < 67; i++) {
-      final p = Offset(rng.nextDouble() * w, (.02 + rng.nextDouble() * .29) * h);
-      canvas.drawCircle(
-        p,
-        .3 + rng.nextDouble() * .9,
-        Paint()..color = Colors.white.withValues(alpha: .2 + rng.nextDouble() * .5),
-      );
-    }
-    final halo = Rect.fromCircle(center: sun, radius: radius * 3.2);
-    fill(halo, const RadialGradient(colors: [Color(0xffffca96), Color(0x65ffb28a), Color(0x00ffba89)]));
-    canvas.drawCircle(sun, radius, Paint()..color = const Color(0xffffefc8));
-    // Thin tapered clouds across the sun.
-    for (var i = 0; i < 15; i++) {
-      final x = (rng.nextDouble() - .12) * w;
-      final y = (.25 + rng.nextDouble() * .26) * h;
-      final span = (.08 + rng.nextDouble() * .35) * w;
-      final d = (.003 + rng.nextDouble() * .012) * h;
-      final cloud = Path()
-        ..moveTo(x, y)
-        ..quadraticBezierTo(x + span * .28, y - d, x + span * .56, y - d * .7)
-        ..quadraticBezierTo(x + span * .7, y - 2 * d, x + span, y)
-        ..close();
-      canvas.drawPath(cloud, Paint()..color = const Color(0x60ffe2ca));
-    }
-    final water = Rect.fromLTRB(0, horizon, w, h);
-    fill(
-      water,
-      const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xfffdc1a8), Color(0xffbc84a4), Color(0xff666294), ScenePlayer._ink],
-        stops: [0, .20, .52, 1],
-      ),
-    );
-    void ridge(List<(double, double)> points, Color color) {
-      final path = Path()..moveTo(0, horizon);
-      for (final (x, y) in points) {
-        path.lineTo(w * x, h * y);
-      }
-      path
-        ..lineTo(w, horizon)
-        ..close();
-      canvas.drawPath(path, Paint()..color = color);
-      canvas.save();
-      canvas.translate(0, horizon * 1.38);
-      canvas.scale(1, -.38);
-      canvas.drawPath(path, Paint()..color = color.withValues(alpha: .24));
-      canvas.restore();
-    }
-
-    ridge(const [
-      (0.0, .37),
-      (.09, .412),
-      (.15, .401),
-      (.29, .485),
-      (.39, .425),
-      (.42, .44),
-      (.46, .423),
-      (.54, .492),
-      (.59, .515),
-      (.65, .494),
-      (.69, .50),
-      (.78, .42),
-      (.81, .43),
-      (.86, .37),
-      (1.0, .425),
-    ], const Color(0xffc88299));
-    ridge(const [
-      (0.0, .424),
-      (.055, .36),
-      (.11, .407),
-      (.14, .398),
-      (.185, .452),
-      (.215, .444),
-      (.30, .518),
-      (.385, .526),
-      (.48, .563),
-      (.55, .568),
-      (.675, .51),
-      (.70, .517),
-      (.80, .445),
-      (.852, .456),
-      (.94, .40),
-      (1.0, .37),
-    ], const Color(0xff93688e));
-    ridge(const [
-      (0.0, .465),
-      (.16, .525),
-      (.22, .512),
-      (.36, .574),
-      (.46, .591),
-      (.52, .612),
-      (.62, .604),
-      (.70, .565),
-      (.85, .53),
-      (.89, .493),
-      (1.0, .47),
-    ], const Color(0xff66577f));
-    void pine(double x, double bottom, double height, Color color) {
-      final half = height * (.10 + rng.nextDouble() * .065);
-      final p = Path()..moveTo(x, bottom - height);
-      for (final sign in [1, -1]) {
-        for (var i = 1; i <= 6; i++) {
-          final y = bottom - height + height * .145 * i;
-          final dx = sign * half * (.2 + i * .13);
-          p
-            ..lineTo(x + dx, y)
-            ..lineTo(x + dx * .46, y - height * .022);
-        }
-        p
-          ..lineTo(x + sign * half * .08, bottom - height * .14)
-          ..lineTo(x + sign * half * .07, bottom)
-          ..lineTo(x, bottom)
-          ..close()
-          ..moveTo(x, bottom - height);
-      }
-      canvas.drawPath(p, Paint()..color = color);
-    }
-
-    void shore(bool right, double y, double length, double slope, double treeScale, Color color) {
-      canvas.save();
-      if (right) {
-        canvas.translate(w, 0);
-        canvas.scale(-1, 1);
-      }
-      final path = Path()..moveTo(0, y * h);
-      for (var i = 0; i <= 72; i++) {
-        final t = i / 72;
-        final x = w * length * t;
-        final ground = h * (y - slope * pow(1 - t, 1.42)) + sin(t * 15) * 1.8;
-        path.lineTo(x, ground);
-        pine(x, ground + 2, unit * treeScale * (.3 + rng.nextDouble()) * (1.1 - t), color);
-      }
-      path
-        ..lineTo(length * w, y * h)
-        ..close();
-      canvas.drawPath(path, Paint()..color = color);
-      canvas.restore();
-    }
-
-    shore(false, .652, .455, .095, .085, const Color(0xff514c73));
-    shore(true, .673, .34, .138, .108, const Color(0xff41446d));
-    for (var i = 0; i < 104; i++) {
-      final t = rng.nextDouble();
-      final x = i.isEven ? w * rng.nextDouble() : sun.dx + (rng.nextDouble() - .5) * radius * (1 + 2 * t);
-      final y = horizon + h * .22 * t;
-      final width = unit * (.006 + rng.nextDouble() * .068);
-      canvas.drawLine(
-        Offset(x, y),
-        Offset(x + width, y),
-        Paint()
-          ..color = Color.lerp(const Color(0x9affeed0), const Color(0x24ffd4cb), t)!
-          ..strokeWidth = .6 + rng.nextDouble() * 1.1
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-    // A tiny skiff with a lateen sail catches the light.
-    final boat = Offset(w * .54, h * .723);
-    canvas.save();
-    canvas.translate(boat.dx, boat.dy);
-    canvas.scale(unit / 390);
-    canvas.drawPath(
-      Path()
-        ..moveTo(-15, 0)
-        ..lineTo(16, 0)
-        ..lineTo(10, 4)
-        ..lineTo(-10, 4)
-        ..close(),
-      Paint()..color = const Color(0xff403657),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(-1, -33)
-        ..lineTo(-1, -3)
-        ..lineTo(-13, -3)
-        ..close(),
-      Paint()..color = const Color(0xffffd6b8),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(1, -30)
-        ..quadraticBezierTo(12, -17, 12, -3)
-        ..lineTo(1, -3)
-        ..close(),
-      Paint()..color = const Color(0xff885777),
-    );
-    canvas.restore();
-    shore(false, .848, .39, .182, .195, const Color(0xff33365e));
-    shore(true, .882, .32, .105, .23, const Color(0xff2a3056));
-    for (final (dx, dy, scale) in [(.23, .305, 1.0), (.30, .324, .72), (.35, .295, .52)]) {
-      canvas.save();
-      canvas.translate(w * dx, h * dy);
-      canvas.scale(unit * scale / 400);
-      canvas.drawPath(
-        Path()
-          ..moveTo(-9, -3)
-          ..quadraticBezierTo(-3, -3, 0, 2)
-          ..quadraticBezierTo(3, -4, 10, -5),
-        Paint()
-          ..color = const Color(0xff523e61)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.7,
-      );
-      canvas.restore();
-    }
-    fill(
-      rect,
-      const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0x00222744), ScenePlayer._ink],
-        stops: [.77, 1],
-      ),
-    );
-    if (side) {
-      fill(rect, const LinearGradient(colors: [Color(0x00222744), ScenePlayer._ink], stops: [.79, 1]));
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_LakePainter old) => old.side != side;
+  bool shouldRepaint(_SceneWaveform old) =>
+      old.fraction != fraction || old.levels != levels || old.accent != accent;
 }

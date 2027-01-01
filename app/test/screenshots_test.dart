@@ -4,7 +4,7 @@
 //     cd app && PAATTU_SHOTS=/tmp/shots flutter test test/screenshots_test.dart
 //
 // The library is made up (songs, films, singers and labels that don't exist),
-// and the covers are pictures drawn here: nothing goes to the network.
+// and the covers are bundled illustrations: nothing goes to the network.
 
 import 'dart:async';
 import 'dart:convert';
@@ -28,10 +28,12 @@ import 'package:paattu/src/offline.dart';
 import 'package:paattu/src/player/paattu_audio_handler.dart';
 import 'package:paattu/src/settings.dart';
 import 'package:paattu/src/ui/discover_home.dart';
+import 'package:paattu/src/ui/lyrics_view.dart';
 import 'package:paattu/src/ui/now_playing.dart';
 import 'package:paattu/src/ui/shell.dart';
 import 'package:paattu/src/ui/sound_page.dart';
 import 'package:paattu/src/ui/stats_page.dart';
+import 'package:paattu/src/ui/video_background.dart';
 import 'package:paattu/src/ui/settings_page.dart';
 import 'package:paattu/src/update.dart';
 import 'package:paattu/src/util.dart';
@@ -60,14 +62,15 @@ void main() {
       }
     }
 
-    Future<void> shot(String name) async {
+    Future<void> shot(String name, {bool numbered = true}) async {
       await settle();
       final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final bytes = await tester.runAsync(() async {
         final image = await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
         return image.toByteData(format: ui.ImageByteFormat.png);
       });
-      File('$out/${(++n).toString().padLeft(2, '0')}-$name.png')
+      final prefix = numbered ? "${(++n).toString().padLeft(2, '0')}-" : '';
+      File('$out/$prefix$name.png')
         ..createSync(recursive: true)
         ..writeAsBytesSync(bytes!.buffer.asUint8List());
     }
@@ -131,17 +134,23 @@ void main() {
         await tap(find.text('What the radio learned'));
         await shot('taste-$mode');
         expect(find.textContaining('20% heard'), findsOneWidget);
-        app.navigator.currentState!.pop();
+        Navigator.of(tester.element(find.textContaining('20% heard'))).pop();
         await settle();
         app.settings.themeId = 'porcelain';
         app.settings.nowPlayingStyle = NowPlayingStyle.scene;
+        await settle();
+        await shot('porcelain-settings');
+        app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const SoundPage()));
+        await shot('porcelain-sound');
+        app.navigator.currentState!.pop();
+        await settle();
         final songs = app.player.queueTracks.value;
         final sampleData = Discovery(
           seedTitle: 'Clouds at Dusk',
           similar: songs,
           explore: songs.reversed.toList(),
-          today: [{...songs.first, 'releaseDate': '2027-01-01'}],
-          week: [{...songs.last, 'releaseDate': '2026-12-31'}],
+          today: [for (final t in songs.take(3)) {...t, 'releaseDate': '2027-01-01'}],
+          week: [for (final t in songs.skip(3).take(3)) {...t, 'releaseDate': '2026-12-31'}],
         );
         final pending = Completer<Discovery>();
         var requests = 0;
@@ -155,6 +164,14 @@ void main() {
         )));
         await shot('discover-porcelain');
         expect(find.text('New to you'), findsOneWidget);
+        final picks = find.descendant(of: find.byType(DiscoverHome), matching: find.byType(Scrollable)).first;
+        final position = tester.state<ScrollableState>(picks).position;
+        position.jumpTo(590);
+        await shot('releases', numbered: false);
+        expect(find.text('Released today'), findsOneWidget);
+        expect(find.text('Released this week'), findsOneWidget);
+        position.jumpTo(0);
+        await settle();
         await tap(find.text('See all').first);
         expect(find.text('Similar to your favourites'), findsOneWidget);
         app.navigator.currentState!.pop();
@@ -167,9 +184,40 @@ void main() {
         expect(requests, 3);
         expect(find.textContaining('Clouds at Dusk'), findsNothing);
         app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const NowPlayingPage()));
-        await shot('horizon');
+        await shot('cinematic');
+        expect(find.byType(SongVideoHost), findsOneWidget);
+        expect(find.byType(ScenePlayer), findsOneWidget);
+        for (final entry in [(find.byTooltip('Sleep timer'), 'Sleep timer'), (find.byType(CoverLyrics), 'Lyrics')]) {
+          await tap(entry.$1);
+          expect(find.text(entry.$2), findsOneWidget);
+          final theme = Theme.of(tester.element(find.text(entry.$2)));
+          expect(theme.bottomSheetTheme.modalBackgroundColor!.computeLuminance(), lessThan(.15));
+          expect(theme.textTheme.bodyMedium!.color!.computeLuminance(), greaterThan(.7));
+          app.navigator.currentState!.pop();
+          await settle();
+        }
+        await tap(find.byTooltip('Hide controls'));
+        await shot('immersive');
+        expect(find.byTooltip('Show controls'), findsOneWidget);
+        await tap(find.byTooltip('Show controls'));
+        app.player.current.add(songs[1]);
+        await shot('cinematic-next');
+        expect(find.text('Vaanam Thodum'), findsOneWidget);
         tester.view.physicalSize = const Size(2532, 1170);
-        await shot('horizon-landscape');
+        await shot('cinematic-landscape');
+        app.settings.videoMode = true;
+        await shot('cinematic-video-fallback');
+        expect(find.byType(SongVideoCard), findsOneWidget);
+        app.settings.videoMode = false;
+        tester.view.physicalSize = const Size(1170, 2532);
+        app.player.current.add({'id': 'missing-cover', 'title': 'Uncharted', 'credits': ['Local artist']});
+        await shot('cinematic-no-cover');
+        expect(find.text('Uncharted'), findsNWidgets(2));
+        expect(find.byType(Image).evaluate().where((e) => (e.widget as Image).image is AssetImage), isEmpty);
+        app.player.current.add(songs.first);
+        tester.view.physicalSize = const Size(960, 1704);
+        await settle();
+        expect(tester.takeException(), isNull);
       }
       await _close(tester, app);
     }
@@ -424,45 +472,23 @@ Json _history(Json library) {
 
 // ------------------------------------------------------------------ covers
 
-/// Album covers drawn here: a gradient, a sun or moon and hills, in a hue of
-/// their own. url -> PNG.
+/// Reuse the bundled illustrations as the fictional catalogue's artwork.
 Future<Map<String, Uint8List>> _drawCovers() async {
-  final out = <String, Uint8List>{};
-  const side = 360.0;
-  for (var i = 0; i < _songs.length; i++) {
-    final hue = (i * 47.0 + 330) % 360;
-    final top = HSLColor.fromAHSL(1, hue, 0.65, 0.55).toColor();
-    final bottom = HSLColor.fromAHSL(1, (hue + 40) % 360, 0.7, 0.22).toColor();
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    const rect = Rect.fromLTWH(0, 0, side, side);
-    canvas.drawRect(
-      rect,
-      Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(side * 0.3, side), [top, bottom]),
-    );
-    final glow = HSLColor.fromAHSL(1, (hue + 200) % 360, 0.9, 0.75).toColor();
-    final sun = Offset(side * (0.25 + (i % 5) * 0.12), side * (0.3 + (i % 3) * 0.06));
-    canvas.drawCircle(sun, side * 0.2, Paint()..shader = ui.Gradient.radial(sun, side * 0.2, [glow, glow.withValues(alpha: 0)]));
-    canvas.drawCircle(sun, side * 0.09, Paint()..color = glow);
-    for (var layer = 0; layer < 3; layer++) {
-      final y = side * (0.62 + layer * 0.12);
-      final path = Path()..moveTo(0, y);
-      for (var x = 0.0; x <= side; x += 12) {
-        path.lineTo(x, y - sin(x / side * pi * (2 + layer) + i) * side * 0.06);
-      }
-      path
-        ..lineTo(side, side)
-        ..lineTo(0, side)
-        ..close();
-      canvas.drawPath(path, Paint()..color = Colors.black.withValues(alpha: 0.18 + layer * 0.12));
-    }
-    final image = await recorder.endRecording().toImage(side.toInt(), side.toInt());
-    final png = await image.toByteData(format: ui.ImageByteFormat.png);
-    out[_art(i)] = png!.buffer.asUint8List();
+  final images = <Uint8List>[];
+  for (final id in ['mist', 'city', 'gold', 'winter', 'rain']) {
+    images.add(await File('assets/horizon/$id.jpg').readAsBytes());
   }
-  return out;
+  final blue = await File('test/fixtures/neelaraavu.jpg').readAsBytes();
+  final orange = await File('test/fixtures/iravu.jpg').readAsBytes();
+  return {
+    for (var i = 0; i < _songs.length; i++)
+      _art(i): switch (_songs[i].$2) {
+        'Neelaraavu' => blue,
+        'Iravu Express' => orange,
+        _ => images[i % images.length],
+      },
+  };
 }
-
 /// An HttpClient that only knows the drawn covers; everything else is a 404.
 class _CoverOverrides extends HttpOverrides {
   _CoverOverrides(this.covers);
@@ -498,6 +524,16 @@ class _CoverClient implements HttpClient {
 class _CoverRequest implements HttpClientRequest {
   _CoverRequest(this.body);
   final Uint8List? body;
+  @override
+  bool followRedirects = true;
+  @override
+  bool persistentConnection = true;
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => stream.drain<void>();
+  @override
+  int maxRedirects = 5;
+  @override
+  int contentLength = -1;
 
   @override
   final HttpHeaders headers = _Headers();
@@ -511,6 +547,13 @@ class _CoverRequest implements HttpClientRequest {
 
 class _Headers implements HttpHeaders {
   @override
+  void forEach(void Function(String name, List<String> values) action) {}
+  @override
+  List<String>? operator [](String name) => null;
+  @override
+  String? value(String name) => null;
+
+  @override
   void add(String name, Object value, {bool preserveHeaderCase = false}) {}
 
   @override
@@ -523,6 +566,16 @@ class _Headers implements HttpHeaders {
 class _CoverResponse extends Stream<List<int>> implements HttpClientResponse {
   _CoverResponse(this.body);
   final Uint8List? body;
+  @override
+  final HttpHeaders headers = _Headers();
+  @override
+  bool get isRedirect => false;
+  @override
+  List<RedirectInfo> get redirects => const [];
+  @override
+  bool get persistentConnection => false;
+  @override
+  String get reasonPhrase => body == null ? 'Not found' : 'OK';
 
   @override
   int get statusCode => body == null ? 404 : 200;

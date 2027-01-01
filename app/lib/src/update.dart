@@ -382,6 +382,12 @@ class UpdateManager extends ChangeNotifier {
   Future<void> install(File file) async {
     switch (platform) {
       case 'android':
+        // The package installer can stop this process during replacement.
+        try {
+          await saveBeforeUpdate();
+        } catch (_) {
+          throw SourceException('Could not save your changes. Check free space and retry the update.');
+        }
         await updateChannel.invokeMethod<bool>('installApk', {'path': file.path});
       case 'windows':
         // The installer closes the running app (CloseApplications) and offers

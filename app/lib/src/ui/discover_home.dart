@@ -98,16 +98,16 @@ class _DiscoverHomeState extends State<DiscoverHome> with WidgetsBindingObserver
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 28),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 12, 12),
-            child: Row(children: [
-              Expanded(child: Text('Discover', style: theme.textTheme.headlineLarge?.copyWith(
-                fontWeight: FontWeight.w700, letterSpacing: -1.1))),
-              IconButton(tooltip: 'Refresh picks', onPressed: loading ? null : _reload, icon: const Icon(Icons.refresh)),
-            ]),
-          ),
+          if (feature == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 16, 10),
+              child: Row(children: [
+                Expanded(child: Text('Discover', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                GlassIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh picks', onPressed: loading ? null : _reload),
+              ]),
+            ),
           if (loading) const LinearProgressIndicator(semanticsLabel: 'Finding songs'),
-          if (feature != null) _Feature(songs: feature, app: widget.app),
+          if (feature != null) _Feature(songs: feature, app: widget.app, refresh: loading ? null : _reload),
           if (result.failed)
             ListTile(
               leading: const Icon(Icons.cloud_off_outlined),
@@ -116,13 +116,13 @@ class _DiscoverHomeState extends State<DiscoverHome> with WidgetsBindingObserver
             ),
           if (data != null) ...[
             _Shelf(title: 'Similar to your favourites', songs: result.similar, app: widget.app,
-                detail: result.seedTitle == null ? null : 'Because you played or saved ${result.seedTitle}',
+                detail: result.seedTitle == null ? null : 'Inspired by ${result.seedTitle}',
                 empty: result.seedTitle == null ? 'Play or save a song to shape your picks.' : 'No matches yet. Try another favourite.'),
-            _Shelf(title: 'New to you', songs: result.explore, app: widget.app,
+            _Shelf(title: 'New to you', songs: result.explore, layout: _Layout.queue, app: widget.app,
                 empty: 'No unheard picks yet. Explore more songs with Search.'),
-            _Shelf(title: 'Released today', songs: result.today, app: widget.app, dated: true,
+            _Shelf(title: 'Released today', songs: result.today, app: widget.app, layout: _Layout.releases,
                 empty: 'No confirmed releases for today yet.'),
-            _Shelf(title: 'Released this week', songs: result.week, app: widget.app, dated: true,
+            _Shelf(title: 'Released this week', songs: result.week, app: widget.app, layout: _Layout.releases,
                 empty: 'No confirmed releases since Monday.'),
           ],
           if (!loading && feature == null)
@@ -136,68 +136,149 @@ class _DiscoverHomeState extends State<DiscoverHome> with WidgetsBindingObserver
   }
 }
 
+// Keep illustration loading local and bounded. The same backgrounds also
+// stand in for missing art when the phone is offline.
+const _scenes = ['gold', 'mist', 'city', 'winter', 'rain'];
+
+class _Art extends StatelessWidget {
+  const _Art(this.track, this.index, {this.large = false});
+
+  final Json track;
+  final int index;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = large ? 1200 : 480;
+    Widget illustration() => Image.asset('assets/horizon/${_scenes[index % _scenes.length]}.jpg',
+        fit: BoxFit.cover, cacheWidth: width, excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => ColoredBox(color: Theme.of(context).colorScheme.primaryContainer,
+            child: const Center(child: Icon(Icons.music_note_rounded))));
+    Widget image(String? url, Widget Function() fallback) {
+      if (url == null || url.isEmpty) return fallback();
+      return Image.network(url, fit: BoxFit.cover, cacheWidth: width, excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => fallback());
+    }
+    return image(trackArt(track, large: large), () => image(trackArtFallback(track), illustration));
+  }
+}
+
 class _Feature extends StatelessWidget {
-  const _Feature({required this.songs, required this.app});
+  const _Feature({required this.songs, required this.app, required this.refresh});
   final List<Json> songs;
   final AppState app;
+  final VoidCallback? refresh;
 
   @override
   Widget build(BuildContext context) {
     final track = songs.first;
-    final width = MediaQuery.sizeOf(context).width;
-    final blue = Theme.of(context).colorScheme.porcelain;
     final label = trackSubtitle(track);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
-      child: Material(
-        borderRadius: BorderRadius.circular(28),
-        clipBehavior: Clip.antiAlias,
-        child: Ink(
-          decoration: BoxDecoration(gradient: LinearGradient(
-            begin: Alignment.bottomLeft, end: Alignment.topRight,
-            colors: blue ? const [Color(0xff142348), Color(0xff5277c3)] : const [Color(0xff281835), Color(0xffa64155)])),
-          child: InkWell(
-            onTap: () => fire(app.player.playTracks(songs)),
-            onLongPress: () => showTrackMenu(context, track),
-            child: Stack(alignment: Alignment.centerRight, children: [
-              Positioned(right: -44, child: Container(
-                width: 196, height: 196, alignment: Alignment.center,
-                decoration: const BoxDecoration(shape: BoxShape.circle, gradient: SweepGradient(colors: [
-                  Color(0xff151523), Color(0xff525365), Color(0xff171622), Color(0xff10101e),
-                  Color(0xff414153), Color(0xff151523),
-                ])),
-                child: const CircleAvatar(radius: 26, backgroundColor: Color(0xffefb566)),
-              )),
-              Positioned(right: 28, child: Transform.rotate(
-                angle: -0.10,
-                child: Material(elevation: 12, borderRadius: BorderRadius.circular(15),
-                  child: TrackCover(track, size: width < 370 ? 90 : 116, radius: 15, large: true)))),
-              Padding(
-                padding: EdgeInsets.fromLTRB(20, 20, width < 370 ? 126 : 160, 20),
-                child: SizedBox(width: double.infinity, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('YOUR PICK', style: TextStyle(color: Color(0xffffdfa9), letterSpacing: 2, fontSize: 11, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 10),
-                  Text(trackTitle(track), maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w700, height: 1.15)),
-                  if (label.isNotEmpty) Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Color(0xffeeeeff), fontSize: 13)),
-                  const SizedBox(height: 18),
-                  const CircleAvatar(radius: 22, backgroundColor: Colors.white, child: Icon(Icons.play_arrow_rounded, color: Color(0xff23243c), size: 30)),
-                ])),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+      child: Glass(
+        padding: const EdgeInsets.all(5),
+        radius: 30,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(25),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final wide = constraints.maxWidth > 580;
+            return Stack(children: [
+              Positioned.fill(child: _Art(track, 0, large: true)),
+              const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [Color(0x5510182d), Color(0x0010182d), Color(0x5510182d), Color(0xF0071025)],
+                  stops: [0, .3, .57, 1],
+                ),
+              ))),
+              Material(
+                color: Colors.transparent,
+                child: Semantics(
+                  button: true,
+                  label: 'Play ${trackTitle(track)}, $label',
+                  excludeSemantics: true,
+                  onTap: () => fire(app.player.playTracks(songs)),
+                  onLongPress: () => showTrackMenu(context, track),
+                  child: InkWell(
+                    onTap: () => fire(app.player.playTracks(songs)),
+                    onLongPress: () => showTrackMenu(context, track),
+                    child: Padding(
+                      padding: EdgeInsets.all(wide ? 26 : 18),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 44),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: const Color(0x940D1830),
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(Icons.graphic_eq_rounded, color: Colors.white, size: 16),
+                                SizedBox(width: 6),
+                                Flexible(child: Text('DISCOVER', maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600,
+                                        fontSize: 10, letterSpacing: 1.6))),
+                              ]),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: (constraints.maxWidth * .28).clamp(76.0, 148.0).toDouble()),
+                        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const Text('Your pick', style: TextStyle(color: Colors.white, fontSize: 12,
+                                shadows: [Shadow(color: Colors.black87, blurRadius: 5)], fontWeight: FontWeight.w500)),
+                            const SizedBox(height: 4),
+                            Text(trackTitle(track), maxLines: 2, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: Colors.white, fontSize: wide ? 32 : 24, height: 1.14,
+                                    shadows: const [Shadow(color: Colors.black54, blurRadius: 7)],
+                                    letterSpacing: -.5, fontWeight: FontWeight.w700)),
+                            if (label.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Color(0xffF0F3FC), height: 1.3, fontSize: 12)),
+                            ],
+                          ])),
+                          const SizedBox(width: 12),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(shape: BoxShape.circle,
+                                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                                  colors: [Colors.white, Color(0xffDDE6F5)]),
+                                boxShadow: [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(2, 5))]),
+                            child: SizedBox.square(dimension: 52, child: Icon(Icons.play_arrow_rounded,
+                                color: Color(0xff15233F), size: 35)),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                  ),
+                ),
               ),
-            ]),
-          ),
+              Positioned(top: 9, right: 9, child: Material(color: Colors.transparent,
+                child: IconButton(
+                  tooltip: 'Refresh picks',
+                  onPressed: refresh,
+                  style: IconButton.styleFrom(backgroundColor: const Color(0x940D1830),
+                      foregroundColor: Colors.white, minimumSize: const Size.square(40)),
+                  icon: const Icon(Icons.refresh_rounded, size: 21),
+                ))),
+            ]);
+          }),
         ),
       ),
     );
   }
 }
 
+enum _Layout { albums, queue, releases }
+
 class _Shelf extends StatelessWidget {
-  const _Shelf({required this.title, required this.songs, required this.app, required this.empty, this.detail, this.dated = false});
+  const _Shelf({required this.title, required this.songs, required this.app, required this.empty, this.detail, this.layout = _Layout.albums});
   final String title, empty;
   final String? detail;
-  final bool dated;
+  final _Layout layout;
   final AppState app;
   final List<Json> songs;
 
@@ -212,52 +293,180 @@ class _Shelf extends StatelessWidget {
     )));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _heading(BuildContext context) {
     final theme = Theme.of(context);
-    final size = math.min(160.0, MediaQuery.sizeOf(context).width * 0.35);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 12, 2),
-        child: Row(children: [
-          Expanded(child: Text(title, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, fontSize: 19))),
-          if (songs.isNotEmpty) TextButton(onPressed: () => _open(context), child: const Text('See all')),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, songs.isEmpty ? 22 : 10, 12, 4),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Semantics(header: true, child: Text(title, style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700, letterSpacing: -.3, fontSize: 17, height: 1.3))),
+          if (detail != null || songs.isEmpty)
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text(
+              songs.isEmpty ? empty : detail!, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.35))),
+        ])),
+        if (songs.isNotEmpty)
+          TextButton(onPressed: () => _open(context), child: const Text('See all', style: TextStyle(fontSize: 12))),
+      ]),
+    );
+  }
+
+  Widget _queue(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final showDuration = MediaQuery.sizeOf(context).width > 350 && MediaQuery.textScalerOf(context).scale(14) < 18;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 5, 18, 10),
+      child: Glass(radius: 23, padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(children: [
+          for (var i = 0; i < math.min(songs.length, 3); i++) ...[
+            if (i > 0) Divider(indent: 76, endIndent: 18, height: 1, color: scheme.glassEdge),
+            InkWell(
+              onTap: () => fire(app.player.playTracks(songs, start: i)),
+              onLongPress: () => showTrackMenu(context, songs[i]),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 9, 2, 9),
+                child: Row(children: [
+                  SizedBox.square(dimension: 52, child: ClipRRect(
+                    borderRadius: BorderRadius.circular(13), child: _Art(songs[i], i + 3))),
+                  const SizedBox(width: 12),
+                  Expanded(child: _Title(songs[i])),
+                  if (showDuration && trackDuration(songs[i]) != null)
+                    Padding(padding: const EdgeInsets.only(left: 6),
+                      child: Text(formatDuration(trackDuration(songs[i])), style: TextStyle(
+                          fontSize: 11, fontWeight: FontWeight.w500, color: scheme.onSurfaceVariant))),
+                  IconButton(
+                    tooltip: 'More about ${trackTitle(songs[i])}',
+                    onPressed: () => showTrackMenu(context, songs[i]),
+                    icon: Icon(Icons.more_horiz_rounded, color: scheme.onSurfaceVariant, size: 20)),
+                ]),
+              ),
+            ),
+          ],
         ]),
       ),
-      if (detail != null || songs.isEmpty)
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text(
-          songs.isEmpty ? empty : detail!, maxLines: 2, overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
-      if (songs.isNotEmpty)
-        SizedBox(
-          height: size + 27 + (dated ? 74 : 54) * math.max(1, scale),
-          child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-            scrollDirection: Axis.horizontal,
-            itemCount: songs.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 16),
-            itemBuilder: (context, i) {
-              final song = songs[i];
-              return SizedBox(width: size, child: InkWell(
-                borderRadius: BorderRadius.circular(18),
-                onTap: () => fire(app.player.playTracks(songs, start: i)),
-                onLongPress: () => showTrackMenu(context, song),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  IgnorePointer(child: Glass(radius: 18, padding: const EdgeInsets.all(5),
-                    child: TrackCover(song, size: size - 10, radius: 14))),
-                  const SizedBox(height: 9),
-                  Text(trackTitle(song), maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, height: 1.2, fontWeight: FontWeight.w600)),
-                  Text(trackSubtitle(song), maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 12)),
-                  if (dated) Text(asString(song['releaseDate']), maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: theme.colorScheme.primary, fontSize: 12)),
-                ]),
-              ));
-            },
-          ),
-        ),
+    );
+  }
+
+  Widget _rail(BuildContext context) {
+    final dated = layout == _Layout.releases;
+    final width = MediaQuery.sizeOf(context).width;
+    final size = (width * (dated ? .58 : .39)).clamp(138.0, dated ? 288.0 : 199.0).toDouble();
+    final height = size * (dated ? .62 : .79);
+    final scale = MediaQuery.textScalerOf(context);
+    return SizedBox(
+      height: height + 36 + 2.6 * scale.scale(14) + 1.5 * scale.scale(12),
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+        scrollDirection: Axis.horizontal,
+        itemCount: songs.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final song = songs[i];
+          return SizedBox(width: size, child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => fire(app.player.playTracks(songs, start: i)),
+            onLongPress: () => showTrackMenu(context, song),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(height: height, width: size, child: dated
+                  ? _ReleaseArt(song, i)
+                  : Stack(alignment: Alignment.centerRight, children: [
+                      SizedBox.square(dimension: height * .93, child: const CustomPaint(painter: _Record())),
+                      Align(alignment: Alignment.centerLeft, child: SizedBox.square(dimension: height,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(13),
+                            boxShadow: const [
+                              BoxShadow(color: Color(0x3806132D), blurRadius: 9, offset: Offset(3, 5)),
+                            ]),
+                          child: ClipRRect(borderRadius: BorderRadius.circular(13),
+                            child: _Art(song, i + 1)),
+                        ))),
+                    ])),
+              const SizedBox(height: 11),
+              _Title(song),
+            ]),
+          ));
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _heading(context),
+      if (songs.isNotEmpty) layout == _Layout.queue ? _queue(context) : _rail(context),
+    ],
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.song);
+  final Json song;
+
+  @override
+  Widget build(BuildContext context) {
+    final credit = asStrings(song['credits']).firstOrNull ?? trackSubtitle(song);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(trackTitle(song), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(
+          fontSize: 14, fontWeight: FontWeight.w600, height: 1.25, letterSpacing: -.1)),
+      if (credit.isNotEmpty) ...[
+        const SizedBox(height: 3),
+        Text(credit, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, height: 1.3, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      ],
     ]);
   }
+}
+
+class _ReleaseArt extends StatelessWidget {
+  const _ReleaseArt(this.song, this.index);
+  final Json song;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = asString(song['releaseDate']);
+    final date = DateTime.tryParse(raw);
+    final label = date == null ? raw : MaterialLocalizations.of(context).formatShortMonthDay(date);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(17),
+      child: Stack(fit: StackFit.expand, children: [
+        _Art(song, index + 2),
+        Positioned(left: 10, right: 10, bottom: 10, child: Align(
+          alignment: Alignment.centerLeft,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: const Color(0xCE10182C), borderRadius: BorderRadius.circular(24)),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(
+                  fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600))),
+          ),
+        )),
+      ]),
+    );
+  }
+}
+
+/// Only the outer grooves show from under the sleeve.
+class _Record extends CustomPainter {
+  const _Record();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    const sheen = SweepGradient(colors: [
+      Color(0xff12141D), Color(0xff4E5261), Color(0xff1B1D25), Color(0xff10111B),
+      Color(0xff141520), Color(0xff666876), Color(0xff1B1C26), Color(0xff12141D),
+    ]);
+    canvas.drawCircle(center, radius, Paint()..shader = sheen.createShader(Offset.zero & size));
+    final groove = Paint()..style = PaintingStyle.stroke..color = Colors.white12..strokeWidth = .6;
+    for (var ring = .52; ring < 1; ring += .044) {
+      canvas.drawCircle(center, ring * radius, groove);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Record oldDelegate) => false;
 }

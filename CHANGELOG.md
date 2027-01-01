@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — Cinematic and automatic cassette
+
+- **Update in place.** Open the Android APK over your official Paattu installation and choose Update. Keep the app installed and its storage intact to preserve playlists, preferences and listening history. If Android refuses the update, stop and check the installed version and signing key.
+- Horizon becomes Cinematic. Now Playing uses the current song’s artwork, colours and matching video. Tap the artwork to hide controls.
+- Discover has a redesigned home with personal picks and new releases. Classic remains available. Porcelain adds raised controls.
+- On Android phones, choose Graphite or Silver and opt into automatic cassette display. Lock the phone while Paattu is in front and music is playing. Anyone holding the locked phone can see the track and use playback controls. Android may show its usual media controls instead.
+- On Android 12 or newer the cassette can blur an available song video. Artwork takes over when video is unavailable or data saver is on.
+
 ## 1.2.0 — Discover and Horizon
 
 - Android turns down louder recordings during playback and crossfades. Balance song volume is on by default.

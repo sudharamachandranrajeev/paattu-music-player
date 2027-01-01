@@ -271,7 +271,7 @@ class SettingsPage extends StatelessWidget {
               GlassGroup(children: [
                 const ListTile(
                   title: Text('Android controls are always available'),
-                  subtitle: Text('Open a cassette before locking. Anyone holding the phone can see the song and control playback until you close it.'),
+                  subtitle: Text('Anyone holding your locked phone can see the song and control playback while the cassette is open.'),
                 ),
                 for (final (id, label) in const [('system', 'Android only'), ('graphite', 'Graphite cassette'), ('silver', 'Silver cassette')])
                   ListTile(
@@ -279,6 +279,26 @@ class SettingsPage extends StatelessWidget {
                     title: Text(label),
                     trailing: Icon(settings.lockPlayer == id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
                     onTap: () => settings.lockPlayer = id,
+                  ),
+                if (settings.lockPlayer != 'system')
+                  SwitchListTile(
+                    secondary: const Icon(Icons.lock_clock_outlined),
+                    title: const Text('Automatically show cassette when locked'),
+                    subtitle: const Text('When music is playing and Paattu is on screen. Some phones only show Android controls.'),
+                    value: settings.autoCassette,
+                    onChanged: (on) => settings.autoCassette = on,
+                  ),
+                if (settings.lockPlayer != 'system')
+                  SwitchListTile(
+                    secondary: const Icon(Icons.blur_on),
+                    title: const Text('Blurred video behind cassette'),
+                    subtitle: Text(settings.saveData
+                        ? 'Using album art while data saver is on.'
+                        : !settings.videoBackground || settings.videoBlur == 0
+                            ? 'Enable Video in the background and increase Video blur to use this.'
+                            : 'Uses the current Now Playing video on Android 12 or later. May use extra data. Otherwise shows album art.'),
+                    value: settings.cassetteVideo,
+                    onChanged: (on) => settings.cassetteVideo = on,
                   ),
                 if (settings.lockPlayer != 'system')
                   ListTile(
@@ -316,7 +336,7 @@ class SettingsPage extends StatelessWidget {
                       NowPlayingStyle.video => Icons.movie_outlined,
                       NowPlayingStyle.full => Icons.panorama_outlined,
                       NowPlayingStyle.record => Icons.album_outlined,
-                      NowPlayingStyle.scene => Icons.landscape_outlined,
+                      NowPlayingStyle.scene => Icons.movie_filter_outlined,
                     }),
                     onTap: () => settings.nowPlayingStyle = style,
                   ),
