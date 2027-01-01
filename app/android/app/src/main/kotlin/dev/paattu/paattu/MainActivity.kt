@@ -104,7 +104,7 @@ class MainActivity : AudioServiceActivity() {
                     }
                 } else if (call.method == "cassette") {
                     cassetteGate.leave()
-                    val theme = if (call.arguments == "silver") "silver" else "graphite"
+                    val theme = playerTheme(call.arguments) ?: "graphite"
                     try {
                         startActivity(Intent(this, LockPlayerActivity::class.java).putExtra("theme", theme))
                         result.success(null)

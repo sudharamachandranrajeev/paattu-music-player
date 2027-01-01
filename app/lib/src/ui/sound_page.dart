@@ -435,7 +435,7 @@ class _BandSliderState extends State<_BandSlider> with _Wheel {
                 Expanded(
                   child: CustomPaint(
                     size: Size.infinite,
-                    painter: _TrackPainter(widget.value, scheme.primary, scheme.onSurface, _dragging),
+                    painter: _TrackPainter(widget.value, scheme, _dragging),
                   ),
                 ),
                 const SizedBox(height: _trackInset - _labelHeight),
@@ -460,22 +460,49 @@ class _BandSliderState extends State<_BandSlider> with _Wheel {
   }
 }
 
+// Match the raised dials and slider caps to the light source on the panel.
+void _ceramicFace(Canvas canvas, Rect rect, ColorScheme scheme, {bool pressed = false}) {
+  final shape = RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2));
+  final dark = scheme.isDark;
+  final depth = pressed ? .5 : (rect.height > 24 ? 3.0 : 1.5);
+  final shadow = Paint()..maskFilter = MaskFilter.blur(BlurStyle.normal, depth);
+  canvas.drawRRect(shape.shift(Offset(-depth, -depth)),
+      shadow..color = dark ? const Color(0x6059779D) : Colors.white);
+  canvas.drawRRect(shape.shift(Offset(depth, depth * 1.3)),
+      shadow..color = dark ? Colors.black54 : const Color(0x7060759A));
+  canvas.drawRRect(shape, Paint()..shader = LinearGradient(
+    begin: Alignment.topLeft, end: Alignment.bottomRight,
+    colors: dark
+        ? const [Color(0xFF465673), Color(0xFF303D55), Color(0xFF20293A)]
+        : const [Colors.white, Color(0xFFF4F7FE), Color(0xFFD2DDEC)],
+  ).createShader(rect));
+}
+
 class _TrackPainter extends CustomPainter {
-  _TrackPainter(this.value, this.accent, this.foreground, this.pressed);
+  _TrackPainter(this.value, this.scheme, this.pressed);
   final double value;
-  final Color accent;
-  final Color foreground;
+  final ColorScheme scheme;
   final bool pressed;
 
   @override
   void paint(Canvas canvas, Size size) {
     final x = size.width / 2;
+    final accent = scheme.primary;
+    final foreground = scheme.onSurface;
     double yOf(double db) => (soundLimit - db) / (2 * soundLimit) * size.height;
     final track = Paint()
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
     canvas.drawLine(Offset(x, 0), Offset(x, size.height), track..color = foreground.withValues(alpha: 0.12));
     canvas.drawLine(Offset(x, yOf(0)), Offset(x, yOf(value)), track..color = accent);
+    if (scheme.porcelain) {
+      final center = Offset(x, yOf(value));
+      final width = min(size.width * .83, pressed ? 19.0 : 17.0);
+      _ceramicFace(canvas, Rect.fromCenter(center: center, width: width, height: 12), scheme, pressed: pressed);
+      final line = Offset(width * .23, 0);
+      canvas.drawLine(center - line, center + line, track..strokeWidth = 2.5);
+      return;
+    }
     final r = pressed ? 9.0 : 7.5;
     canvas.drawCircle(Offset(x, yOf(value)), r, Paint()..color = accent);
     canvas.drawCircle(
@@ -490,7 +517,7 @@ class _TrackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrackPainter old) =>
-      old.value != value || old.accent != accent || old.foreground != foreground || old.pressed != pressed;
+      old.value != value || old.scheme != scheme || old.pressed != pressed;
 }
 
 /// A rotary knob: drag up or down, scroll, or double-tap to put it back to
@@ -596,7 +623,7 @@ class _KnobState extends State<_Knob> with _Wheel {
                     width: _size,
                     height: _size,
                     child: CustomPaint(
-                      painter: _KnobPainter(_turnOf(widget.value), scheme.primary, scheme.onSurface),
+                      painter: _KnobPainter(_turnOf(widget.value), scheme),
                       child: Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -622,15 +649,16 @@ class _KnobState extends State<_Knob> with _Wheel {
 }
 
 class _KnobPainter extends CustomPainter {
-  _KnobPainter(this.turn, this.accent, this.foreground);
+  _KnobPainter(this.turn, this.scheme);
   final double turn;
-  final Color accent;
-  final Color foreground;
+  final ColorScheme scheme;
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
     final r = size.width / 2 - 4;
+    final accent = scheme.primary;
+    final foreground = scheme.onSurface;
     const deg = pi / 180;
     // 270° of travel, from the lower left round to the lower right; the
     // origin is at the top (270°, as the canvas measures from 3 o'clock).
@@ -644,10 +672,20 @@ class _KnobPainter extends CustomPainter {
     if ((at - 270).abs() > 0.5) {
       canvas.drawArc(rect, min(at, 270.0) * deg, (at - 270).abs() * deg, false, arc..color = accent);
     }
-    canvas.drawCircle(c, r - 9, Paint()..color = foreground.withValues(alpha: 0.07));
+    if (scheme.porcelain && r > 15) {
+      _ceramicFace(canvas, Rect.fromCircle(center: c, radius: r - 9), scheme);
+      final tick = Paint()..color = scheme.onSurfaceVariant..strokeWidth = 1.2;
+      for (var i = 0; i <= 24; i++) {
+        final angle = (135 + i * 270 / 24) * deg;
+        final unit = Offset(cos(angle), sin(angle));
+        canvas.drawLine(c + unit * (r - 3), c + unit * (r - (i % 6 == 0 ? 7 : 5)), tick);
+      }
+    } else {
+      canvas.drawCircle(c, r - 9, Paint()..color = foreground.withValues(alpha: 0.07));
+    }
     canvas.drawCircle(c + Offset(cos(at * deg), sin(at * deg)) * (r - 15), 3, Paint()..color = accent);
   }
 
   @override
-  bool shouldRepaint(_KnobPainter old) => old.turn != turn || old.accent != accent || old.foreground != foreground;
+  bool shouldRepaint(_KnobPainter old) => old.turn != turn || old.scheme != scheme;
 }

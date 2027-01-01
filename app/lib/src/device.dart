@@ -21,6 +21,15 @@ Future<bool> cassetteAccess({bool open = false}) async {
   }
 }
 
+Future<String?> cassetteWakeStatus() async {
+  if (!Platform.isAndroid || onTv) return null;
+  try {
+    return await _cassette.invokeMethod<String>('wakeStatus');
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Whether Paattu runs on a TV (Android TV, Google TV, a TV box).
 bool onTv = false;
 

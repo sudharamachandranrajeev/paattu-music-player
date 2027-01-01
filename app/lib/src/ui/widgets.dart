@@ -241,7 +241,7 @@ Future<void> openCassette(AppState app) async {
   try {
     await const MethodChannel('dev.paattu.paattu/device').invokeMethod<void>('cassette', app.settings.lockPlayer);
   } catch (_) {
-    app.toast('The cassette player could not open');
+    app.toast('The lock screen player could not open');
   }
 }
 
@@ -272,7 +272,7 @@ Future<void> showTrackMenu(BuildContext context, Json track, {String? playlistId
                 trackId(app.player.current.value ?? const {}) == id)
               ListTile(
                 leading: const Icon(Icons.lock_outline),
-                title: const Text('Open cassette player'),
+                title: const Text('Open lock screen player'),
                 onTap: () {
                   Navigator.pop(sheet);
                   openCassette(app);

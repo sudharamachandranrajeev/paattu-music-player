@@ -8,13 +8,13 @@ import 'package:flutter/material.dart';
 
 extension GlassColors on ColorScheme {
   bool get isDark => brightness == Brightness.dark;
-  bool get porcelain => surface == const Color(0xFFE9EDF4);
+  bool get porcelain => surface == const Color(0xFFE9EDF4) || surface == const Color(0xFF191F2B);
 
   /// A glass panel's fill.
   Color get glass => isDark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.55);
 
   /// Its thin edge.
-  Color get glassEdge => porcelain ? const Color(0x99ffffff)
+  Color get glassEdge => porcelain ? (isDark ? const Color(0x246D8EBE) : const Color(0xB3FFFFFF))
       : isDark ? Colors.white.withValues(alpha: 0.13) : Colors.black.withValues(alpha: 0.08);
 }
 
@@ -94,7 +94,9 @@ class Glass extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: scheme.porcelain && color == null
-                ? const [Color(0x80FFFFFF), Color(0x22F1F5FF), Color(0x338B9DBD)]
+                ? scheme.isDark
+                    ? const [Color(0xFF2A3446), Color(0xFF222B3B), Color(0xFF1E2634)]
+                    : const [Color(0xFFF8FAFE), Color(0xFFEEF2F9), Color(0xFFE5EAF3)]
                 : [Colors.white.withValues(alpha: scheme.isDark ? 0.07 : 0.2), Colors.white.withValues(alpha: 0)],
           ),
         ),
@@ -107,10 +109,13 @@ class Glass extends StatelessWidget {
       return DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: corners,
-          boxShadow: const [
-            BoxShadow(color: Color(0xFFFFFFFF), offset: Offset(-5, -6), blurRadius: 10),
-            BoxShadow(color: Color(0x527788AA), offset: Offset(6, 8), blurRadius: 13),
-            BoxShadow(color: Color(0x298393AC), offset: Offset(1, 2), blurRadius: 3),
+          boxShadow: scheme.isDark ? const [
+            BoxShadow(color: Color(0x69405068), offset: Offset(-3, -3), blurRadius: 8),
+            BoxShadow(color: Color(0x94070B13), offset: Offset(4, 6), blurRadius: 11),
+          ] : const [
+            BoxShadow(color: Color(0xEEFFFFFF), offset: Offset(-4, -4), blurRadius: 9),
+            BoxShadow(color: Color(0x407488A9), offset: Offset(4, 6), blurRadius: 11),
+            BoxShadow(color: Color(0x148393AC), offset: Offset(1, 2), blurRadius: 3),
           ],
         ),
         child: panel,
@@ -143,7 +148,8 @@ class GlassGroup extends StatelessWidget {
 
 /// Bevel the track without changing Material's drag geometry, RTL or disabled state.
 class PorcelainTrack extends RoundedRectSliderTrackShape {
-  const PorcelainTrack();
+  const PorcelainTrack({this.dark = false});
+  final bool dark;
 
   @override
   void paint(PaintingContext context, Offset offset, {
@@ -156,8 +162,10 @@ class PorcelainTrack extends RoundedRectSliderTrackShape {
         sliderTheme: sliderTheme, isEnabled: isEnabled, isDiscrete: isDiscrete);
     final rim = track.inflate(1.6);
     context.canvas.drawRRect(RRect.fromRectAndRadius(rim, Radius.circular(rim.height / 2)),
-        Paint()..shader = const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Color(0xff8999b6), Color(0xffc9d2e3), Colors.white]).createShader(rim));
+        Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: dark
+              ? const [Color(0xFF080E18), Color(0xFF151C29), Color(0xFF445269)]
+              : const [Color(0xff8999b6), Color(0xffc9d2e3), Colors.white]).createShader(rim));
     super.paint(context, offset, parentBox: parentBox, sliderTheme: sliderTheme,
         enableAnimation: enableAnimation, textDirection: textDirection, thumbCenter: thumbCenter,
         secondaryOffset: secondaryOffset, isDiscrete: isDiscrete, isEnabled: isEnabled,

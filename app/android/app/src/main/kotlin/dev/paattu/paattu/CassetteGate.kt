@@ -1,11 +1,15 @@
 package dev.paattu.paattu
 
+internal fun playerTheme(value: Any?): String? = (value as? String)?.takeIf {
+    it == "graphite" || it == "silver" || it == "pocket" || it == "schematic" || it == "vinyl"
+}
+
 /** One chance to open per focused foreground session. No pending launch or
  * persisted state survives a pause, leaving the app or activity recreation. */
 internal class CassetteGate {
     var theme: String? = null
         set(value) {
-            field = value?.takeIf { it == "graphite" || it == "silver" }
+            field = playerTheme(value)
         }
     private var resumed = false
     private var focused = false
@@ -37,3 +41,53 @@ internal class CassetteGate {
     fun onWake(interactive: Boolean, locked: Boolean, granted: Boolean, open: Boolean): String? =
         if (interactive && locked && granted && !open) theme else null
 }
+
+/** Main-thread, one launch per wake. Never store a song, URL or timestamp. */
+internal class WakeWindow {
+    var status = "waiting"
+        private set
+    private var pending = false
+    private var consumed = false
+
+    fun reset() {
+        pending = false
+        consumed = false
+    }
+
+    fun begin(): Boolean {
+        if (consumed) return false
+        consumed = true
+        pending = true
+        status = "checking"
+        return true
+    }
+
+    fun end(reason: String) {
+        pending = false
+        status = reason
+    }
+
+    fun cancel() {
+        if (pending) end("cancelled")
+    }
+
+    fun sample(gate: CassetteGate, interactive: Boolean, locked: Boolean, granted: Boolean,
+               visible: Boolean, restoring: Boolean, last: Boolean, active: Boolean = false): String? {
+        if (!pending) return null
+        when {
+            gate.theme == null -> end("cancelled")
+            !granted -> end("denied")
+            !interactive || !locked -> if (last) end("unlocked")
+            visible -> end("shown")
+            restoring && !last -> return null
+            active -> end("covered")
+            else -> {
+                end("requested")
+                return gate.onWake(interactive, locked, granted, visible)
+            }
+        }
+        return null
+    }
+}
+
+internal val cassetteWake = WakeWindow()

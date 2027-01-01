@@ -3,6 +3,18 @@ package dev.paattu.paattu
 // Standalone JVM assertions. No Android device, wall clock, or I/O required.
 fun main() {
     val gate = CassetteGate()
+    for (choice in listOf("graphite", "silver", "pocket", "schematic", "vinyl")) {
+        val player = CassetteGate()
+        player.theme = choice
+        player.resume(true)
+        check(player.take(false, true) == choice)
+        check(player.onWake(true, true, true, false) == choice)
+        check(player.onWake(true, false, true, false) == null)
+        check(player.onWake(true, true, false, false) == null)
+        check(playerTheme(choice) == choice)
+    }
+    check(playerTheme("system") == null && playerTheme(null) == null && playerTheme("other") == null)
+    println("Five lock faces passed manual, foreground, background and access checks")
     gate.resume(true)
     check(gate.take(false, true) == null) // Off by default
     gate.theme = "invalid"
@@ -34,4 +46,41 @@ fun main() {
     gate.theme = "off"
     check(gate.onWake(true, true, true, false) == null)
     println("6 cassette background gate assertions passed")
+    val wake = WakeWindow()
+    gate.theme = "silver"
+    fun sample(awake: Boolean = true, locked: Boolean = true, granted: Boolean = true,
+               visible: Boolean = false, restoring: Boolean = false, last: Boolean = false) =
+        wake.sample(gate, awake, locked, granted, visible, restoring, last)
+    fun start() {
+        wake.reset()
+        check(wake.begin())
+    }
+    start()
+    check(sample(awake = false) == null && sample(locked = false) == null)
+    check(sample() == "silver" && !wake.begin() && sample() == null)
+    start()
+    check(sample(locked = false, visible = true) == null && sample() == "silver")
+    start()
+    check(wake.sample(gate, true, true, true, false, true, true, active = true) == null)
+    check(wake.status == "covered" && sample() == null)
+    start()
+    check(sample(restoring = true) == null && sample(restoring = true, last = true) == "silver")
+    start()
+    check(sample(restoring = true) == null && sample(visible = true) == null && sample(last = true) == null)
+    start()
+    check(sample(locked = false) == null && sample(granted = false) == null && sample() == null)
+    start()
+    wake.cancel()
+    check(sample() == null && !wake.begin())
+    start()
+    wake.reset()
+    check(sample() == null)
+    start()
+    check(sample(locked = false, last = true) == null && sample() == null)
+    start()
+    gate.theme = null
+    check(sample() == null)
+    gate.theme = "silver"
+    check(sample() == null)
+    println("Wake timing, duplicate, stale window, unlock, sleep, pause and revocation checks passed")
 }

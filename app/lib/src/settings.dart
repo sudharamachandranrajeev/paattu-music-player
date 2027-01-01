@@ -114,15 +114,16 @@ class PaattuTheme {
         ),
       ),
       switchTheme: scheme.porcelain ? SwitchThemeData(
-        thumbColor: const WidgetStatePropertyAll(Color(0xfffcfdff)),
+        thumbColor: WidgetStateProperty.resolveWith((states) =>
+            dark && states.contains(WidgetState.selected) ? background : const Color(0xfffcfdff)),
         trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         trackColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected) ? accent : const Color(0xff9baac3)),
+            states.contains(WidgetState.selected) ? accent : dark ? const Color(0xff515E74) : const Color(0xff899AB6)),
       ) : null,
       sliderTheme: SliderThemeData(
-        trackShape: scheme.porcelain ? const PorcelainTrack() : null,
+        trackShape: scheme.porcelain ? PorcelainTrack(dark: dark) : null,
         activeTrackColor: accent,
-        thumbColor: scheme.porcelain ? Colors.white : foreground,
+        thumbColor: scheme.porcelain ? (dark ? const Color(0xFFD7E6FF) : Colors.white) : foreground,
         inactiveTrackColor: muted.withValues(alpha: 0.25),
         trackHeight: scheme.porcelain ? 6 : 3,
         thumbShape: scheme.porcelain
@@ -247,6 +248,18 @@ const themes = [
     accent: Color(0xFF295BC7),
     highlight: Color(0xFF126E78),
   ),
+  PaattuTheme(
+    'porcelain-dark',
+    'Porcelain Dark',
+    'Smoked ceramic, blue light and recessed controls',
+    dark: true,
+    background: Color(0xFF191F2B),
+    surface: Color(0xFF242D3D),
+    foreground: Color(0xFFF1F5FF),
+    muted: Color(0xFFB2C1D9),
+    accent: Color(0xFF92BCFF),
+    highlight: Color(0xFF80DACD),
+  ),
 ];
 
 PaattuTheme themeById(String id) => themes.firstWhere((t) => t.id == id, orElse: () => themes.first);
@@ -329,14 +342,21 @@ class Settings extends ChangeNotifier {
   bool get discoverHome => _data['discoverHome'] != false;
   set discoverHome(bool on) => _set('discoverHome', on);
 
+  static const lockThemes = {
+    'graphite': 'Graphite cassette',
+    'silver': 'Silver cassette',
+    'pocket': 'Pocket Tape',
+    'schematic': 'Schematic',
+    'vinyl': 'Vinyl',
+  };
+
   String get lockPlayer => switch (_data['lockPlayer']) {
     null when !_data.containsKey('lockPlayer') => 'graphite',
-    'graphite' => 'graphite',
-    'silver' => 'silver',
+    final String id when lockThemes.containsKey(id) => id,
     _ => 'system',
   };
   set lockPlayer(String value) {
-    _data['autoCassette'] = autoCassette && (value == 'graphite' || value == 'silver');
+    _data['autoCassette'] = autoCassette && lockThemes.containsKey(value);
     _set('lockPlayer', value);
   }
 

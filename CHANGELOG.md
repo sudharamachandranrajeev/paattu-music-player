@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 — Pocket Tape, Schematic and Vinyl
+
+- Pick a lock screen player in Settings. Pocket Tape has vertical reels, Schematic shows track progress on a dial, and Vinyl moves the tonearm across the record. Graphite, Silver and Android controls remain available.
+- Automatic display now waits briefly for Android to finish locking and checks for hidden player windows. Use the refresh icon beside Background access allowed to check the last wake. Some phones still restrict background launches.
+- Porcelain gains a dark theme, softer shadows, raised equalizer sliders and marked tone dials. Discover uses tighter spacing and the theme picker adapts to the screen width.
+- Install over the official app and choose Update. Keep your app and storage intact. Your current lock screen and video choices are preserved. Anyone holding your locked phone can see the song and control playback when the player is visible.
+
 ## 1.4.0 — Cassette on wake
 
 - Install this update over the official Android app. Keep your app and its storage intact to retain playlists, settings, offline files and listening history. If Android refuses the update, stop and check the installed build.

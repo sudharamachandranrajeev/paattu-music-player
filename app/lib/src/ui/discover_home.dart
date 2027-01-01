@@ -173,6 +173,7 @@ class _Feature extends StatelessWidget {
   Widget build(BuildContext context) {
     final track = songs.first;
     final label = trackSubtitle(track);
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
       child: Glass(
@@ -225,7 +226,9 @@ class _Feature extends StatelessWidget {
                             ),
                           ),
                         ),
-                        SizedBox(height: (constraints.maxWidth * .28).clamp(76.0, 148.0).toDouble()),
+                        SizedBox(height: scheme.porcelain
+                            ? (constraints.maxWidth * .20).clamp(52.0, 120.0).toDouble()
+                            : (constraints.maxWidth * .28).clamp(76.0, 148.0).toDouble()),
                         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             const Text('Your pick', style: TextStyle(color: Colors.white, fontSize: 12,
@@ -242,12 +245,15 @@ class _Feature extends StatelessWidget {
                             ],
                           ])),
                           const SizedBox(width: 12),
-                          const DecoratedBox(
+                          DecoratedBox(
                             decoration: BoxDecoration(shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white38, width: 1.5),
                                 gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                                  colors: [Colors.white, Color(0xffDDE6F5)]),
-                                boxShadow: [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(2, 5))]),
-                            child: SizedBox.square(dimension: 52, child: Icon(Icons.play_arrow_rounded,
+                                  colors: scheme.porcelain && scheme.isDark
+                                      ? const [Color(0xFFDBEEFF), Color(0xFF83AEFC)]
+                                      : const [Colors.white, Color(0xffDDE6F5)]),
+                                boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(2, 5))]),
+                            child: const SizedBox.square(dimension: 52, child: Icon(Icons.play_arrow_rounded,
                                 color: Color(0xff15233F), size: 35)),
                           ),
                         ]),
@@ -355,7 +361,7 @@ class _Shelf extends StatelessWidget {
     final height = size * (dated ? .62 : .79);
     final scale = MediaQuery.textScalerOf(context);
     return SizedBox(
-      height: height + 36 + 2.6 * scale.scale(14) + 1.5 * scale.scale(12),
+      height: height + 26 + 2.6 * scale.scale(14) + 1.35 * scale.scale(12),
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
         scrollDirection: Axis.horizontal,

@@ -12,6 +12,41 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
+  test('both Porcelain choices survive a restart without changing lock choices', () async {
+    for (final id in ['porcelain-dark', 'porcelain']) {
+      final prefs = Settings(file);
+      await prefs.load();
+      prefs.lockPlayer = 'silver';
+      prefs.autoCassette = false;
+      prefs.themeId = id;
+      await prefs.flush();
+      final restored = Settings(file);
+      await restored.load();
+      expect(restored.theme.id, id);
+      expect(restored.theme.dark, id.endsWith('-dark'));
+      expect(restored.lockPlayer, 'silver');
+      expect(restored.autoCassette, isFalse);
+    }
+  });
+
+  test('each lock face restores without changing automatic display or video', () async {
+    for (final enabled in [true, false]) {
+      final prefs = Settings(file);
+      await prefs.load();
+      prefs.autoCassette = enabled;
+      prefs.cassetteVideo = !enabled;
+      for (final id in ['graphite', 'silver', 'pocket', 'schematic', 'vinyl']) {
+        prefs.lockPlayer = id;
+        await prefs.flush();
+        final restored = Settings(file);
+        await restored.load();
+        expect(restored.lockPlayer, id);
+        expect(restored.autoCassette, enabled);
+        expect(restored.cassetteVideo, !enabled);
+      }
+    }
+  });
+
   test('damaged settings cannot activate the cassette', () async {
     for (final text in ['null', '[]', '7', '{']) {
       await file.writeAsString(text);

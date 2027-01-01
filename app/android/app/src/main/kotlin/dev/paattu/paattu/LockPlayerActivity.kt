@@ -56,8 +56,10 @@ import kotlin.math.roundToInt
 // reachable above the keyguard. Leaving it never dismisses the keyguard.
 class LockPlayerActivity : Activity() {
     companion object {
-        private var instances = 0
-        val open get() = instances > 0
+        private var current = java.lang.ref.WeakReference<LockPlayerActivity>(null)
+        val open get() = current.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+        val visible get() = open && current.get()?.let { it.resumed && it.hasWindowFocus() } == true
+        val started get() = open && current.get()?.active == true
     }
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var browser: MediaBrowser
@@ -103,17 +105,24 @@ class LockPlayerActivity : Activity() {
         }
     }
 
-    private val silver by lazy { intent.getStringExtra("theme") == "silver" }
+    private val face by lazy { playerTheme(intent.getStringExtra("theme")) ?: "graphite" }
+    private val silver get() = face == "silver" || face == "schematic"
     private val ink get() = if (silver) 0xff211f2c.toInt() else 0xfffbf9f2.toInt()
     private val dim get() = if (silver) 0xff565165.toInt() else 0xffb8bac1.toInt()
-    private val tint get() = if (silver) 0xff6942a9.toInt() else 0xffffc639.toInt()
+    private val tint get() = when (face) {
+        "schematic" -> 0xffc54105.toInt()
+        "silver" -> 0xff6942a9.toInt()
+        "vinyl" -> 0xffffa650.toInt()
+        else -> 0xffffc639.toInt()
+    }
     private val paper get() = if (silver) 0xffefedf5.toInt() else 0xff141519.toInt()
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     @Suppress("DEPRECATION")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        instances++
+        current.get()?.takeUnless { it.isFinishing || it.isDestroyed }?.finish()
+        current = java.lang.ref.WeakReference(this)
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
         else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         window.statusBarColor = paper
@@ -186,6 +195,11 @@ class LockPlayerActivity : Activity() {
         refresh()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && automatic && interactive && !unlocked && !isFinishing) cassetteWake.end("shown")
+    }
+
     override fun onPause() {
         resumed = false
         handler.removeCallbacks(tick)
@@ -194,7 +208,7 @@ class LockPlayerActivity : Activity() {
     }
 
     override fun onDestroy() {
-        instances--
+        if (current.get() === this) current.clear()
         unregisterReceiver(displayEvents)
         video.dispose()
         super.onDestroy()
@@ -293,7 +307,8 @@ class LockPlayerActivity : Activity() {
                 elapsed.text = stamp(position)
                 seek.progress = (fraction * seek.max).roundToInt()
             }
-            tape.update(fraction, if (motion) (position % 4000) * 0.09f else 0f, running)
+            val period = if (face == "vinyl") 1800L else 4000L
+            tape.update(fraction, if (motion) (position % period) * 360f / period else 0f, running, total > 0)
             video.update(mediaId, position, running, motion)
             if (running) handler.postDelayed(this, if (motion) 60L else 1000L)
         }
@@ -318,6 +333,8 @@ class LockPlayerActivity : Activity() {
                 shape = GradientDrawable.OVAL
                 orientation = GradientDrawable.Orientation.TL_BR
                 colors = when {
+                    primary && face == "schematic" -> intArrayOf(0xffdc5016.toInt(), tint, 0xff9f3100.toInt())
+                    primary && face == "vinyl" -> intArrayOf(0xffffd995.toInt(), tint, 0xffef7c2e.toInt())
                     primary && silver -> intArrayOf(0xff9573ce.toInt(), tint, 0xff47217d.toInt())
                     primary -> intArrayOf(0xffffe891.toInt(), tint, 0xffec9820.toInt())
                     silver -> intArrayOf(0xffffffff.toInt(), 0xffe5e4ed.toInt(), 0xffcbc9d6.toInt())
@@ -364,11 +381,23 @@ class LockPlayerActivity : Activity() {
         battery = label(13f, ink).apply { typeface = Typeface.MONOSPACE }
         bar.addView(battery, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
         bar.addView(label(12f, dim).apply {
-            text = "P A A T T U"
+            text = when (face) {
+                "schematic" -> "SCHEMATIC"
+                "pocket" -> "POCKET TAPE"
+                "vinyl" -> "VINYL"
+                else -> "P A A T T U"
+            }
+            ellipsize = TextUtils.TruncateAt.END
+            isSingleLine = true
             letterSpacing = 0.15f
             typeface = Typeface.DEFAULT_BOLD
-        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-        bar.addView(button(android.R.drawable.ic_menu_close_clear_cancel, "Close player") { finish() },
+        }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(dp(62), 0, dp(62), 0)
+        })
+        bar.addView(button(android.R.drawable.ic_menu_close_clear_cancel, "Close player") {
+            cassetteWake.cancel()
+            finish()
+        },
             FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
         page.addView(bar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -402,11 +431,12 @@ class LockPlayerActivity : Activity() {
             format24Hour = "HH:mm"
             setTextColor(ink)
             textSize = if (wide) 40f else 66f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = if (face == "schematic") Typeface.create("monospace", Typeface.BOLD)
+                else Typeface.create("sans-serif-medium", Typeface.NORMAL)
             letterSpacing = -0.055f
             includeFontPadding = false
         })
-        tape = Cassette(this, silver)
+        tape = Cassette(this, face)
         left.addView(tape, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(if (wide) 4 else 22)
             bottomMargin = dp(if (wide) 0 else 18)
@@ -513,8 +543,8 @@ private class AndroidTape(private val canvas: Canvas, private val image: Bitmap?
     override fun turn(degrees: Float, x: Float, y: Float) { canvas.rotate(degrees, x, y) }
 }
 
-private class Cassette(context: Context, silver: Boolean) : View(context) {
-    private val art = TapeArt(silver)
+private class Cassette(context: Context, face: String) : View(context) {
+    private val art = DeckArt(face)
     private var title = ""
     private var artist = ""
     private var sleeve: Bitmap? = null
@@ -524,7 +554,10 @@ private class Cassette(context: Context, silver: Boolean) : View(context) {
     private var angle = 0f
     private var running = false
 
-    fun update(position: Float, turn: Float, playing: Boolean) {
+    private var timed = false
+
+    fun update(position: Float, turn: Float, playing: Boolean, knownDuration: Boolean) {
+        timed = knownDuration
         fraction = position
         angle = turn
         running = playing
@@ -533,7 +566,7 @@ private class Cassette(context: Context, silver: Boolean) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (minOf(w.toFloat(), resources.displayMetrics.density * 455f) * 224f / 360f).roundToInt()
+        val h = (minOf(w.toFloat(), resources.displayMetrics.density * 455f) * art.height / 360f).roundToInt()
         setMeasuredDimension(w, resolveSize(h, heightMeasureSpec))
     }
 
@@ -552,7 +585,7 @@ private class Cassette(context: Context, silver: Boolean) : View(context) {
     }
 
     private fun renderShell(w: Int, h: Int) {
-        val scale = minOf(w / 360f, h / 224f)
+        val scale = minOf(w / 360f, h / art.height)
         if (scale <= 0f) return
         base = android.graphics.Bitmap.createBitmap((360f * scale).roundToInt().coerceAtLeast(1),
             h, android.graphics.Bitmap.Config.ARGB_8888).also {
@@ -564,12 +597,12 @@ private class Cassette(context: Context, silver: Boolean) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val backdrop = base ?: return
-        val scale = minOf(width / 360f, height / 224f)
+        val scale = minOf(width / 360f, height / art.height)
         canvas.save()
         canvas.translate((width - 360 * scale) / 2, 0f)
         canvas.drawBitmap(backdrop, 0f, 0f, null)
         canvas.scale(scale, scale)
-        art.transport(AndroidTape(canvas), fraction, angle, running)
+        art.transport(AndroidTape(canvas), fraction, angle, running, timed)
         canvas.restore()
     }
 }

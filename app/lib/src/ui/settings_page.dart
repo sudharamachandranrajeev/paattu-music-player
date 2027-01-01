@@ -144,14 +144,21 @@ class SettingsPage extends StatelessWidget {
             const SectionHeader('Theme'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final t in themes)
-                    _ThemeSwatch(theme: t, selected: settings.theme.id == t.id, onTap: () => settings.themeId = t.id),
-                ],
-              ),
+              child: LayoutBuilder(builder: (context, box) {
+                final minimum = 30 + MediaQuery.textScalerOf(context).scale(13) * 8.5;
+                final columns = ((box.maxWidth + 10) / (minimum + 10)).floor().clamp(1, themes.length);
+                final width = (box.maxWidth - (columns - 1) * 10) / columns;
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final t in themes)
+                      SizedBox(width: width, child: _ThemeSwatch(
+                        theme: t, selected: settings.theme.id == t.id, onTap: () => settings.themeId = t.id,
+                      )),
+                  ],
+                );
+              }),
             ),
             const SectionHeader('Sound'),
             GlassGroup(
@@ -273,17 +280,11 @@ class SettingsPage extends StatelessWidget {
                   title: Text('Android controls are always available'),
                   subtitle: Text('Anyone holding your locked phone can see the song and control playback. To revoke background access, turn off Paattu in Android’s Display over other apps settings.'),
                 ),
-                for (final (id, label) in const [('system', 'Android only'), ('graphite', 'Graphite cassette'), ('silver', 'Silver cassette')])
-                  ListTile(
-                    leading: Icon(id == 'system' ? Icons.lock_outline : Icons.album_outlined),
-                    title: Text(label),
-                    trailing: Icon(settings.lockPlayer == id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                    onTap: () => settings.lockPlayer = id,
-                  ),
+                LockThemePicker(selected: settings.lockPlayer, onChanged: (id) => settings.lockPlayer = id),
                 if (settings.lockPlayer != 'system')
                   SwitchListTile(
                     secondary: const Icon(Icons.lock_clock_outlined),
-                    title: const Text('Automatically show cassette when locked'),
+                    title: const Text('Automatically show player when locked'),
                     subtitle: const Text('While music plays. Turn on background access below to use it from other apps.'),
                     value: settings.autoCassette,
                     onChanged: (on) => settings.autoCassette = on,
@@ -292,19 +293,19 @@ class SettingsPage extends StatelessWidget {
                 if (settings.lockPlayer != 'system')
                   SwitchListTile(
                     secondary: const Icon(Icons.blur_on),
-                    title: const Text('Blurred video behind cassette'),
+                    title: const Text('Blurred video behind player'),
                     subtitle: Text(settings.saveData
                         ? 'Using album art while data saver is on.'
                         : !settings.videoBackground || settings.videoBlur == 0
                             ? 'Enable Video in the background and increase Video blur to use this.'
-                            : 'On Android 12 or later, the visible cassette may search YouTube by song and artist. Uses extra data. Turn off for artwork only.'),
+                            : 'On Android 12 or later, the visible player may search YouTube by song and artist. Uses extra data. Turn off for artwork only.'),
                     value: settings.cassetteVideo,
                     onChanged: (on) => settings.cassetteVideo = on,
                   ),
                 if (settings.lockPlayer != 'system')
                   ListTile(
                     leading: const Icon(Icons.play_circle_outline),
-                    title: const Text('Open cassette player'),
+                    title: Text('Open ${Settings.lockThemes[settings.lockPlayer]}'),
                     subtitle: const Text('Also in the current song’s More menu'),
                     onTap: () => openCassette(app),
                   ),
@@ -661,8 +662,47 @@ class SettingsPage extends StatelessWidget {
   );
 }
 
+class LockThemePicker extends StatelessWidget {
+  const LockThemePicker({super.key, required this.selected, required this.onChanged});
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const options = {'system': 'Android only', ...Settings.lockThemes};
+    return Column(children: [
+      for (final entry in options.entries)
+        Builder(builder: (context) {
+          final id = entry.key;
+          final (icon, background, ink, detail) = switch (id) {
+            'pocket' => (Icons.speaker_rounded, 0xff292a30, 0xffffc531, 'Vertical tape · amber reels'),
+            'schematic' => (Icons.speed_rounded, 0xfff6f6f2, 0xffbc400a, 'Precision dial · track progress'),
+            'vinyl' => (Icons.album_rounded, 0xff13272c, 0xfff5a244, 'Spinning record · moving tonearm'),
+            'graphite' => (Icons.settings_input_component, 0xff24252b, 0xffffda75, 'Charcoal shell · gold details'),
+            'silver' => (Icons.settings_input_component, 0xffe6e2f1, 0xff65418f, 'Brushed silver · violet details'),
+            _ => (Icons.lock_outline, scheme.surfaceContainerHigh.toARGB32(),
+                scheme.onSurface.toARGB32(), 'Use Android media controls'),
+          };
+          return Semantics(selected: selected == id, inMutuallyExclusiveGroup: true, child: ListTile(
+            leading: Container(width: 44, height: 44,
+              decoration: BoxDecoration(color: Color(background), borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: scheme.outlineVariant)),
+              child: Icon(icon, color: Color(ink))),
+            title: Text(entry.value),
+            subtitle: Text(detail),
+            trailing: Icon(selected == id ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                color: selected == id ? scheme.primary : scheme.onSurfaceVariant),
+            onTap: () => onChanged(id),
+          ));
+        }),
+    ]);
+  }
+}
+
 class CassetteAccessTile extends StatefulWidget {
-  const CassetteAccessTile({super.key, this.access = cassetteAccess});
+  const CassetteAccessTile({super.key, this.access = cassetteAccess, this.status = cassetteWakeStatus});
+  final Future<String?> Function() status;
   final Future<bool> Function({required bool open}) access;
 
   @override
@@ -671,6 +711,8 @@ class CassetteAccessTile extends StatefulWidget {
 
 class _CassetteAccessTileState extends State<CassetteAccessTile> with WidgetsBindingObserver {
   bool? _granted;
+  String? _status;
+  int _request = 0;
 
   @override
   void initState() {
@@ -680,8 +722,15 @@ class _CassetteAccessTileState extends State<CassetteAccessTile> with WidgetsBin
   }
 
   Future<void> _refresh() async {
+    final request = ++_request;
     final allowed = await widget.access(open: false);
-    if (mounted) setState(() => _granted = allowed);
+    final status = allowed ? await widget.status() : null;
+    if (mounted && request == _request) {
+      setState(() {
+        _granted = allowed;
+        _status = status;
+      });
+    }
   }
 
   @override
@@ -699,8 +748,23 @@ class _CassetteAccessTileState extends State<CassetteAccessTile> with WidgetsBin
   Widget build(BuildContext context) => ListTile(
         leading: Icon(_granted == true ? Icons.check_circle_outline : Icons.open_in_new),
         title: Text(_granted == true ? 'Background access allowed' : 'Set up background access'),
+        trailing: _granted == true ? IconButton(
+          tooltip: 'Check last wake',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: _refresh,
+        ) : null,
         subtitle: Text(_granted == true
-            ? 'On wake, Paattu can show the cassette over a locked screen. Some phones restrict this. Tap to manage.'
+            ? switch (_status) {
+                'idle' => 'Start a song to enable automatic display.',
+                'shown' => 'The player received focus on the last wake.',
+                'covered' => 'The player opened behind another window. Close any system dialog and try again.',
+                'requested' => 'Android received the request but the player did not get focus. Check background restrictions for Paattu.',
+                'blocked' || 'unavailable' || 'denied' => 'Android blocked background access. Tap to review access.',
+                'unlocked' => 'No active lock screen detected. Wake with Power without unlocking.',
+                'checking' => 'Checking the lock screen…',
+                'cancelled' => 'Wake cancelled. Keep music playing and wake without unlocking.',
+                _ => 'Waiting for a wake. Play a song, press Power to lock, then press Power again without unlocking.',
+              }
             : 'In Android’s Display over other apps settings, choose Paattu and allow access. Otherwise Android controls appear when Paattu is in the background.'),
         onTap: () async {
           final opened = await widget.access(open: true);
@@ -941,8 +1005,7 @@ class _ThemeSwatch extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          width: 108,
-          padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.all(selected ? 9.5 : 11),
           decoration: BoxDecoration(
             color: theme.background,
             borderRadius: BorderRadius.circular(18),

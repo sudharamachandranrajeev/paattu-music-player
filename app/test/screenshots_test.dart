@@ -69,6 +69,30 @@ void main() {
     });
   });
 
+  testWidgets('lock player choices at phone width', skip: out == null, (tester) async {
+    await tester.runAsync(_loadFonts);
+    tester.view.physicalSize = const Size(720, 1200);
+    tester.view.devicePixelRatio = 2;
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: key, child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: themeById('porcelain-dark').data,
+      home: Scaffold(backgroundColor: themeById('porcelain-dark').background,
+        appBar: AppBar(title: const Text('Lock screen player')),
+        body: ListView(children: [LockThemePicker(selected: 'vinyl', onChanged: (_) {})])),
+    )));
+    await tester.pumpAndSettle();
+    final frame = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await frame.toImage(pixelRatio: 2);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      File('$out/lock-player-themes.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
+  });
+
   testWidgets('screenshots', skip: out == null, (tester) async {
     await tester.runAsync(_loadFonts);
     final covers = (await tester.runAsync(_drawCovers))!;
@@ -165,8 +189,32 @@ void main() {
         app.settings.nowPlayingStyle = NowPlayingStyle.scene;
         await settle();
         await shot('porcelain-settings');
+        app.settings.themeId = 'porcelain-dark';
+        await shot('porcelain-dark-settings', numbered: false);
+        tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position.jumpTo(0);
+        await shot('porcelain-picker', numbered: false);
+        expect(find.text('Porcelain Dark'), findsOneWidget);
+        for (final label in ['Chembarathi', 'Kanjeevaram', 'Porcelain Dark']) {
+          expect(tester.getSize(find.text(label)).height, lessThan(28), reason: label);
+        }
         app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const SoundPage()));
+        await shot('porcelain-dark-sound', numbered: false);
+        final soundList = find.descendant(of: find.byType(SoundPage), matching: find.byType(Scrollable)).first;
+        final soundPosition = tester.state<ScrollableState>(soundList).position;
+        soundPosition.jumpTo(soundPosition.maxScrollExtent);
+        await shot('porcelain-dark-dials', numbered: false);
+        soundPosition.jumpTo(0);
+        tester.view.physicalSize = const Size(960, 1920);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.35;
+        await settle();
+        expect(tester.takeException(), isNull);
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        tester.view.physicalSize = const Size(1170, 2532);
+        app.settings.themeId = 'porcelain';
         await shot('porcelain-sound');
+        final lightPosition = tester.state<ScrollableState>(soundList).position;
+        lightPosition.jumpTo(lightPosition.maxScrollExtent);
+        await shot('porcelain-dials', numbered: false);
         app.navigator.currentState!.pop();
         await settle();
         final songs = app.player.queueTracks.value;
@@ -188,6 +236,10 @@ void main() {
           }),
         )));
         await shot('discover-porcelain');
+        app.settings.themeId = 'porcelain-dark';
+        await shot('discover-porcelain-dark', numbered: false);
+        app.settings.themeId = 'porcelain';
+        await settle();
         expect(find.text('New to you'), findsOneWidget);
         final picks = find.descendant(of: find.byType(DiscoverHome), matching: find.byType(Scrollable)).first;
         final position = tester.state<ScrollableState>(picks).position;
