@@ -86,12 +86,21 @@ class Renderer {
     }
   }
 
-  Future<String> command(String verb, [Uri? media]) async {
+  Future<String> command(String verb, [Uri? media]) => _command(verb, media: media);
+
+  Future<void> seek(Duration at) async {
+    await _command('Seek', at: at);
+  }
+
+  Future<String> _command(String verb, {Uri? media, Duration? at}) async {
+    String pair(int i) => i.toString().padLeft(2, '0');
     final args = switch (verb) {
+      'Seek' =>
+        '<Unit>REL_TIME</Unit><Target>${pair(at!.inHours)}:${pair(at.inMinutes % 60)}:${pair(at.inSeconds % 60)}</Target>',
       'SetAVTransportURI' =>
         '<CurrentURI>${const HtmlEscape().convert(media.toString())}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>',
       'Play' => '<Speed>1</Speed>',
-      'Pause' || 'Stop' || 'GetMediaInfo' || 'GetTransportInfo' => '',
+      'Pause' || 'Stop' || 'GetMediaInfo' || 'GetTransportInfo' || 'GetPositionInfo' => '',
       _ => throw ArgumentError('Unknown playback command'),
     };
     final body =
@@ -114,6 +123,35 @@ class Renderer {
 
   Future<bool> owns(Uri link) async => await _field('GetMediaInfo', 'CurrentURI') == link.toString();
   Future<String> state() => _field('GetTransportInfo', 'CurrentTransportState');
+
+  Future<void> load(Uri link, String title, bool Function() current) async {
+    await command('SetAVTransportURI', link);
+    if (!current()) return;
+    if (!await owns(link)) throw const FormatException();
+    if (!current()) return;
+    await command('Play');
+  }
+
+  Future<void> disconnect() async {}
+
+  Future<({Duration position, Duration duration})?> progress() async {
+    final doc = XmlDocument.parse(await command('GetPositionInfo'));
+    Duration read(String key) {
+      final parts = doc.descendants
+          .whereType<XmlElement>()
+          .firstWhere((e) => e.name.local == key)
+          .innerText
+          .split('.')
+          .first
+          .split(':')
+          .map(int.parse)
+          .toList();
+      if (parts.length != 3 || parts.any((i) => i < 0)) throw const FormatException();
+      return Duration(hours: parts[0], minutes: parts[1], seconds: parts[2]);
+    }
+
+    return (position: read('RelTime'), duration: read('TrackDuration'));
+  }
 
   static Future<List<Renderer>> discover() async {
     final sockets = <RawDatagramSocket>[];

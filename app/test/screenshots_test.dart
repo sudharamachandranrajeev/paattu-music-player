@@ -17,6 +17,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paattu/src/app_state.dart';
+import 'package:paattu/src/cast/chromecast.dart';
+import 'package:paattu/src/cast/session.dart';
+import 'package:paattu/src/ui/cast_panel.dart';
 import 'package:paattu/src/charts.dart';
 import 'package:paattu/src/discovery.dart';
 import 'package:paattu/src/history.dart';
@@ -154,6 +157,26 @@ void main() {
         await shot('cast-panel', numbered: false);
         expect(find.text('Find displays'), findsOneWidget);
         expect(find.text('Mirror screen'), findsOneWidget);
+        app.navigator.currentState!.pop();
+        await settle();
+        // Exercise the Android controls on a host without Play services.
+        unawaited(showModalBottomSheet<void>(
+          context: app.navigator.currentState!.overlay!.context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          useSafeArea: true,
+          builder: (_) => CastPanel(
+            session: SongCast(),
+            source: () => null,
+            title: () => 'Nilaavin Theeram',
+            pauseLocal: () async {},
+            google: () async => [const CastRoute('fixture', 'Living room TV')],
+          ),
+        ));
+        await settle();
+        await tap(find.text('Find Chromecast devices'));
+        expect(find.text('Living room TV'), findsOneWidget);
+        await shot('cast-android-preview', numbered: false);
         app.navigator.currentState!.pop();
         await settle();
         for (final (panel, pulse) in [

@@ -44,6 +44,9 @@ String? playbackUnavailable;
 
 class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   final cast = SongCast();
+  final _remotePlaying = BehaviorSubject<bool?>.seeded(null);
+  int? _remoteLoad;
+  bool _resumeNeedsReload = false;
   Directory? get castFolder => _deck.castFolder;
   ResolvedStream? get castSource {
     if (_loading || _sleepFading || _index < 0 || _decks.isEmpty || !identical(_deck.castTrack, current.value)) return null;
@@ -52,6 +55,26 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         ? source : null;
   }
   PaattuAudioHandler() {
+    cast.nextItem = _castNext;
+    cast.onFinished = () {
+      // The same deck can be replayed or cast again without another _showSong.
+      _listened(keepLoaded: true);
+      sleep.songEnded();
+      if (sleep.due) unawaited(_sleepNow());
+    };
+    cast.addListener(() {
+      if (_decks.isEmpty) return;
+      if (!cast.active && _remoteLoad == _generation) {
+        _resumeNeedsReload = true;
+        _generation++;
+        _remoteLoad = null;
+        _loading = false;
+        loading.add(false);
+      }
+      _remotePlaying.add(cast.handedOff ? cast.playing : null);
+      _positions.add(position);
+      _broadcast(_player.playbackEvent);
+    });
     _decks.forEach(_watch);
     _liveDeck.listen((deck) => _positions.add(deck.player.position));
     Timer.periodic(_tickEvery, (_) => _tick());
@@ -88,7 +111,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       p
           .createPositionStream(minPeriod: const Duration(milliseconds: 16), maxPeriod: const Duration(milliseconds: 200))
           .listen((position) {
-        if (deck == _deck) _positions.add(position);
+        if (deck == _deck && !cast.handedOff) _positions.add(position);
       }),
     ];
   }
@@ -269,7 +292,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   int get index => _index;
   AudioServiceRepeatMode get repeat => _repeat;
-  Duration get position => _player.position;
+  Duration get position => cast.handedOff ? cast.position : _player.position;
   double get speed => _player.speed;
   /// The live song's position, as just_audio's positionStream paces it. One
   /// stream fed by each deck's for good: just_audio's own leaves a timer
@@ -280,8 +303,10 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   final _positions = BehaviorSubject<Duration>.seeded(Duration.zero);
   Stream<Duration> get bufferedStream => _liveDeck.switchMap((d) => d.player.bufferedPositionStream);
   Stream<Duration?> get durationStream => _liveDeck.switchMap((d) => d.player.durationStream);
-  Stream<bool> get playingStream => _liveDeck.switchMap((d) => d.player.playingStream);
-  bool get playing => _player.playing;
+  Stream<bool> get playingStream => Rx.combineLatest2<bool, bool?, bool>(
+      _liveDeck.switchMap((d) => d.player.playingStream), _remotePlaying,
+      (local, remote) => remote ?? local).distinct();
+  bool get playing => cast.handedOff ? cast.playing : _player.playing;
   double get volume => _volume;
   Stream<double> get volumeStream => _volumes.stream;
 
@@ -411,7 +436,43 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // ---------------------------------------------------------------- playing
 
-  Future<void> _playAt(int index, {bool autoplay = true, Duration? from, bool switching = false}) async {
+  Future<CastItem?> _castNext(int direction, bool natural) async {
+    if (!cast.handedOff || _index < 0 || _index >= _queue.length) return null;
+    final int? next = natural && _repeat == AudioServiceRepeatMode.one
+        ? _index
+        : direction < 0
+            ? max(0, _index - 1)
+            : _index + 1 < _queue.length
+                ? _index + 1
+                : _repeat == AudioServiceRepeatMode.all ? 0 : null;
+    if (next == null) {
+      if (!natural) _listened(keepLoaded: true);
+      return null;
+    }
+    final track = _queue[next];
+    _remoteLoad = _generation + 1;
+    final expected = _remoteLoad;
+    try {
+      await _playAt(next, autoplay: false, remote: true);
+    } finally {
+      if (_remoteLoad == expected) _remoteLoad = null;
+    }
+    if (expected != _generation) return null;
+    if (!cast.changing || _index != next || next >= _queue.length ||
+        !identical(_queue[next], track) || !identical(current.value, track)) {
+      return null;
+    }
+    final source = castSource;
+    if (source == null) throw const FormatException();
+    return (
+      media: source,
+      folder: castFolder,
+      title: trackTitle(track),
+      length: _player.duration ?? Duration(seconds: toInt(track['duration']) ?? 0),
+    );
+  }
+
+  Future<void> _playAt(int index, {bool autoplay = true, Duration? from, bool switching = false, bool remote = false}) async {
     if (index < 0 || index >= _queue.length) return;
     final problem = playbackUnavailable;
     if (problem != null) {
@@ -419,8 +480,10 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     _endFade();
-    unawaited(cast.stop());
+    if (!remote) unawaited(cast.stop());
     final generation = ++_generation;
+    _resumeNeedsReload = remote;
+    _deck.castTrack = null;
     final track = _queue[index];
     _playIntent = autoplay;
     // A new song (or the same one picked again) starts with its own stream;
@@ -438,7 +501,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     final ready = _ready;
     if (!resuming && ready != null && ready.loaded && identical(ready.track, track)) {
       _ready = null;
-      await _swapTo(ready, play: autoplay);
+      await _swapTo(ready, play: autoplay, remote:remote);
       return;
     }
     _dropReady();
@@ -473,6 +536,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         }
         _loading = false;
         loading.add(false);
+        if (remote) throw const FormatException();
         await _skipBroken(track, generation);
         return;
       }
@@ -643,6 +707,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _showSong(Json track, String label) {
+    _resumeNeedsReload = false;
     _deck.castTrack = track;
     current.add(track);
     quality.add(label);
@@ -668,8 +733,8 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   /// Play the song made ready on the spare deck, at once or fading in.
-  Future<void> _swapTo(_Ready ready, {required bool play, bool fade = false}) async {
-    unawaited(cast.stop());
+  Future<void> _swapTo(_Ready ready, {required bool play, bool fade = false, bool remote = false}) async {
+    if (!remote) unawaited(cast.stop());
     final old = _deck, next = ready.deck;
     _matchVolume(next);
     _live = _decks.indexOf(next);
@@ -742,6 +807,13 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
     sleep.tick();
     if (sleep.due) return unawaited(_sleepNow());
     if (_sleepFading) return;
+    if (cast.handedOff) {
+      if (cast.audible && identical(_heardTrack, current.value)) {
+        _heard += _tickEvery;
+        if (cast.length > Duration.zero) _heardLength = cast.length.inSeconds;
+      }
+      return;
+    }
     final deck = _deck, player = deck.player;
     if (_loading || _index < 0 || !player.playing) return;
     if (player.processingState == ProcessingState.ready && identical(_heardTrack, current.value)) {
@@ -882,11 +954,11 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   /// The song just played (or skipped) goes into the history.
-  void _listened() {
+  void _listened({bool keepLoaded = false}) {
     final track = _heardTrack;
     final heard = _heard.inSeconds;
     final length = _heardLength;
-    _heardTrack = null;
+    if (!keepLoaded) _heardTrack = null;
     _heard = Duration.zero;
     if (track != null && heard > 0) {
       onPlayed?.call(track, heard, length);
@@ -1085,6 +1157,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   /// A stream that stopped working part way: try the next way from where it
   /// got to (or, for a download, stream the same way).
   void _failed(Object error) {
+    if (cast.handedOff) return;
     if (_loading || _index < 0 || _index >= _queue.length) return;
     final track = _queue[_index];
     final at = _player.position;
@@ -1101,7 +1174,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   static String _describe(Json track) => '"${trackTitle(track)}" (${trackSite(track)} ${trackId(track)})';
 
   Future<void> _completed() async {
-    if (_loading) return;
+    if (_loading || cast.handedOff) return;
     // The song ran to its end: an end-of-song sleep timer stops here (even
     // with repeat-one, which would otherwise start it again).
     sleep.songEnded();
@@ -1193,11 +1266,16 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    if (cast.handedOff) {
+      if (cast.paused) await cast.toggle();
+      return;
+    }
     unawaited(cast.stop());
     _wake();
     _playIntent = true;
     if (_loading) return;
     if (_index < 0 && _queue.isNotEmpty) return _playAt(0);
+    if (_resumeNeedsReload && _index >= 0) return _playAt(_index);
     if (_player.processingState == ProcessingState.idle && _index >= 0) {
       return _playAt(_index, from: _player.position);
     }
@@ -1206,12 +1284,21 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> pause() async {
+    if (!cast.handedOff) unawaited(cast.stop());
+    if (cast.handedOff) {
+      if (!cast.paused) await cast.toggle();
+      return;
+    }
+    await pauseForCast();
+  }
+
+  Future<void> pauseForCast() async {
     _playIntent = false;
     _endFade();
     await _player.pause();
   }
 
-  Future<void> togglePlay() => _player.playing || _playIntent ? pause() : play();
+  Future<void> togglePlay() => cast.handedOff ? cast.toggle() : _player.playing || _playIntent ? pause() : play();
 
   @override
   Future<void> stop() async {
@@ -1230,12 +1317,14 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> seek(Duration position) async {
+    if (cast.handedOff) return cast.seek(position);
     _endFade();
     await _player.seek(position);
   }
 
   @override
   Future<void> skipToNext() async {
+    if (cast.handedOff && cast.continuous) return cast.advance();
     if (_index + 1 < _queue.length) {
       await _playAt(_index + 1);
     } else if (_repeat == AudioServiceRepeatMode.all && _queue.isNotEmpty) {
@@ -1245,6 +1334,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    if (cast.handedOff && cast.continuous) return cast.advance(direction:-1);
     if (_player.position > const Duration(seconds: 4) || _index <= 0) {
       await seek(Duration.zero);
       return;
@@ -1360,7 +1450,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   // ---------------------------------------------------------------- state
 
   void _broadcast(PlaybackEvent event) {
-    final playing = _player.playing || _playIntent;
+    final playing = cast.handedOff ? cast.playing : _player.playing || _playIntent;
     unawaited(androidKeepAwake(playing));
     final was = playbackState.value;
     final state = was.copyWith(
@@ -1379,7 +1469,9 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
         MediaAction.setShuffleMode,
       },
       androidCompactActionIndices: const [0, 1, 2],
-      processingState: _loading
+      processingState: cast.handedOff
+          ? cast.buffering ? AudioProcessingState.buffering : AudioProcessingState.ready
+          : _loading
           ? AudioProcessingState.loading
           : switch (event.processingState) {
               ProcessingState.idle => AudioProcessingState.idle,
@@ -1389,9 +1481,9 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
               ProcessingState.completed => AudioProcessingState.completed,
             },
       playing: playing,
-      updatePosition: _player.position,
-      bufferedPosition: _player.bufferedPosition,
-      speed: _player.speed,
+      updatePosition: position,
+      bufferedPosition: cast.handedOff ? position : _player.bufferedPosition,
+      speed: cast.handedOff ? 1.0 : _player.speed,
       queueIndex: _index < 0 ? null : _index,
       repeatMode: _repeat,
       shuffleMode: _shuffle ? AudioServiceShuffleMode.all : AudioServiceShuffleMode.none,

@@ -66,3 +66,13 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Cast 23 requires MediaRouter for API 37. This app compiles against 36.
+    implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("Require the Android fix for CVE-2026-102554")
+        }
+    }
+}

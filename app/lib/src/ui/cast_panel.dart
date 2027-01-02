@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../cast/receiver.dart';
+import '../cast/chromecast.dart';
 import '../cast/session.dart';
 import '../player/paattu_audio_handler.dart';
 import '../sources/http.dart';
@@ -52,7 +53,9 @@ Future<void> showCast(BuildContext context, PaattuAudioHandler player) => showMo
     source: () => player.castSource,
     folder: () => player.castFolder,
     title: () => trackTitle(player.current.value ?? const {}),
-    pauseLocal: player.pause,
+    pauseLocal: player.pauseForCast,
+    duration: () => player.mediaItem.value?.duration ?? Duration.zero,
+    google: Platform.isAndroid ? CastRoute.discover : null,
   ),
 );
 
@@ -92,6 +95,8 @@ class CastPanel extends StatefulWidget {
     this.folder,
     required this.title,
     required this.pauseLocal,
+    this.duration,
+    this.google,
     this.discover = Renderer.discover,
     this.mirror = openDisplayPicker,
   });
@@ -100,6 +105,8 @@ class CastPanel extends StatefulWidget {
   final Directory? Function()? folder;
   final String Function() title;
   final Future<void> Function() pauseLocal;
+  final Duration Function()? duration;
+  final Future<List<CastRoute>> Function()? google;
   final Future<List<Renderer>> Function() discover;
   final Future<bool> Function() mirror;
   @override
@@ -108,6 +115,32 @@ class CastPanel extends StatefulWidget {
 
 class _CastPanelState extends State<CastPanel> {
   List<Renderer> devices = [];
+  List<CastRoute> routes = [];
+  bool queue = true;
+  bool connecting = false;
+  Future<void> searchGoogle() async {
+    if (searching || widget.google == null) return;
+    setState(() {
+      searching = true;
+      devices = [];
+      routes = [];
+      info = null;
+    });
+    try {
+      final found = await widget.google!();
+      if (mounted) {
+        setState(() {
+          routes = found;
+          if (found.isEmpty) info = 'No Chromecast devices found. Check that both devices use the same Wi-Fi.';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => info = 'Chromecast unavailable. Check Google Play services and Wi-Fi.');
+    } finally {
+      if (mounted) setState(() => searching = false);
+    }
+  }
+
   bool searching = false;
   String? info;
 
@@ -117,6 +150,7 @@ class _CastPanelState extends State<CastPanel> {
       searching = true;
       info = null;
       devices = [];
+      routes = [];
       widget.session.problem = null;
     });
     try {
@@ -154,18 +188,19 @@ class _CastPanelState extends State<CastPanel> {
       ) ??
       false;
 
-  Future<void> connect(Renderer display) async {
+  Future<void> connect({Renderer? display, CastRoute? route}) async {
+    if (connecting || widget.session.active || widget.session.busy) return;
     final source = widget.source();
     if (source == null) {
       setState(() => info = 'Start a supported song and wait for it to load, then try again.');
       return;
     }
     if (!await confirm(
-          'Cast to ${display.name}?',
-          '${widget.title()} will play from the beginning on ${display.control.host}. This replaces playback there. '
-              'Only this track is shared. Use trusted Wi-Fi because the media travels unencrypted. '
-              'Keep Paattu open. Stop sharing here or play locally to end the connection.',
-          'Cast song',
+          'Cast to ${display?.name ?? route!.name}?',
+          '${widget.title()} will start from the beginning and replace playback on the display. '
+              '${queue ? "Upcoming songs, including radio, will play automatically even while locked." : "Only this song will play."} '
+              'Use trusted Wi-Fi because the media travels unencrypted. Choose Stop casting here to end sharing.',
+          queue ? 'Cast queue' : 'Cast song',
         ) ||
         !mounted) {
       return;
@@ -174,8 +209,35 @@ class _CastPanelState extends State<CastPanel> {
       setState(() => info = 'The song changed. Choose the display again.');
       return;
     }
-    setState(() => info = null);
-    await widget.session.start(display, source, widget.pauseLocal, folder: widget.folder?.call());
+    setState(() {
+      info = null;
+      connecting = true;
+    });
+    final epoch = widget.session.epoch;
+    try {
+      final target = display ?? await route!.connect();
+      if (!mounted ||
+          widget.session.epoch != epoch ||
+          !identical(widget.source(), source) ||
+          widget.session.active ||
+          widget.session.busy) {
+        await target.disconnect();
+        return;
+      }
+      await widget.session.start(
+        target,
+        source,
+        widget.pauseLocal,
+        folder: widget.folder?.call(),
+        duration: widget.duration?.call() ?? Duration.zero,
+        title: widget.title(),
+        queue: queue,
+      );
+    } catch (_) {
+      if (mounted) setState(() => info = 'Could not connect to the display. Try again.');
+    } finally {
+      if (mounted) setState(() => connecting = false);
+    }
   }
 
   Future<void> mirror() async {
@@ -226,6 +288,12 @@ class _CastPanelState extends State<CastPanel> {
                   subtitle: Text(cast.busy ? 'Contacting display…' : 'Sharing • ${widget.title()}'),
                 ),
                 if (cast.busy) const LinearProgressIndicator(),
+                if (cast.continuous)
+                  TextButton.icon(
+                    onPressed: cast.busy ? null : () => cast.advance(),
+                    icon: const Icon(Icons.skip_next_rounded),
+                    label: const Text('Next song'),
+                  ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: cast.busy ? null : cast.toggle,
@@ -237,13 +305,24 @@ class _CastPanelState extends State<CastPanel> {
                   icon: const Icon(Icons.stop_rounded),
                   label: const Text('Stop casting'),
                 ),
-              ] else if (cast.busy) ...[
+              ] else if (cast.busy || connecting) ...[
                 const LinearProgressIndicator(),
-                const Text('Ending sharing…'),
+                Text(connecting ? 'Connecting…' : 'Ending sharing…'),
               ] else ...[
-                const Text(
-                  'Send the current song to a DLNA receiver on your Wi-Fi. For video, choose Mirror screen.',
+                const Text('Choose a display on your Wi-Fi. For video, choose Mirror screen.'),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Play next automatically'),
+                  subtitle: Text(queue ? 'Continue the queue in the background' : 'Only the current song'),
+                  value: queue,
+                  onChanged: (value) => setState(() => queue = value),
                 ),
+                if (widget.google != null)
+                  FilledButton.icon(
+                    onPressed: searching ? null : searchGoogle,
+                    icon: const Icon(Icons.cast_rounded),
+                    label: const Text('Find Chromecast devices'),
+                  ),
                 const SizedBox(height: 14),
                 FilledButton.icon(
                   onPressed: searching ? null : search,
@@ -251,12 +330,22 @@ class _CastPanelState extends State<CastPanel> {
                   label: Text(
                     searching
                         ? 'Looking for displays…'
+                        : widget.google != null
+                        ? 'Find DLNA displays'
                         : devices.isEmpty && info == null
                         ? 'Find displays'
                         : 'Search again',
                   ),
                 ),
                 if (searching) const LinearProgressIndicator(),
+                for (final route in routes)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cast_rounded),
+                    title: Text(route.name),
+                    subtitle: const Text('Google Cast'),
+                    onTap: () => connect(route: route),
+                  ),
                 for (final device in devices)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -264,7 +353,7 @@ class _CastPanelState extends State<CastPanel> {
                     title: Text(device.name),
                     subtitle: Text(device.control.host),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () => connect(device),
+                    onTap: () => connect(display: device),
                   ),
                 const Divider(height: 28),
                 ListTile(

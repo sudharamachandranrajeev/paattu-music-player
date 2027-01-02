@@ -161,12 +161,22 @@ class SongRelay {
           req.connectionInfo?.remoteAddress.address != receiver ||
           req.uri.path != path ||
           req.uri.hasQuery ||
-          !{'GET', 'HEAD'}.contains(req.method)) {
+          !{'GET', 'HEAD', 'OPTIONS'}.contains(req.method)) {
         out.statusCode = 404;
         return;
       }
       if (_requests > 4) {
         out.statusCode = 503;
+        return;
+      }
+      // Cast's receiver uses browser range requests. IP and token checks above
+      // apply even to the preflight. Never allow credentials or arbitrary headers.
+      out.headers.set('Access-Control-Allow-Origin', '*');
+      out.headers.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+      if (req.method == 'OPTIONS') {
+        out.headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+        out.headers.set('Access-Control-Allow-Headers', 'Range, Content-Type');
+        out.statusCode = 204;
         return;
       }
       final bytes = req.headers.value(HttpHeaders.rangeHeader);

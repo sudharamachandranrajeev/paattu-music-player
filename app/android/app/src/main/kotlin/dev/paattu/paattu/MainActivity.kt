@@ -85,6 +85,7 @@ class MainActivity : AudioServiceActivity() {
     // so it goes through a FileProvider (res/xml/file_paths.xml).
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        CastBridge.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // A TV (lib/src/device.dart): its UI mode, or a box that says it has
         // the TV launcher.
         val device = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paattu.paattu/device")

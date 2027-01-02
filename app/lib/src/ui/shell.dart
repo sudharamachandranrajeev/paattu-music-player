@@ -81,7 +81,8 @@ class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    unawaited(widget.state.player.cast.stop());
+    // Android's playback service can outlive the UI while the phone is locked.
+    if (!Platform.isAndroid) unawaited(widget.state.player.cast.stop());
     _messages?.cancel();
     if (_playback != null) {
       listenForCassette(null);

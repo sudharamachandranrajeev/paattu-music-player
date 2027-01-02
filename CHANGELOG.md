@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 — Continuous casting and Chromecast
+
+- On Android with Google Play services, open Now Playing → Cast → Find Chromecast devices. Android, Windows and Linux also support continuous playback on compatible DLNA receivers.
+- Play next automatically is on by default. Turn it off before connecting to share just one track. Android keeps playback active in the background and while locked. Leave Paattu running and connected to the same Wi-Fi.
+- Pause, resume, skip or stop from Paattu. Some DLNA receivers cannot report when a song ends reliably. Paattu stops sharing when it cannot confirm the next transition.
+- Use trusted Wi-Fi because local streams are unencrypted. The selected TV may play upcoming songs and radio until you stop casting.
+- Update in place to keep your playlists, preferences, offline songs and listening history. Keep your existing installation and app data.
+
 ## 1.7.0 — Cast to a display
 
 - Open Cast in Now Playing or Settings to play the current song from the beginning on a compatible DLNA display. Keep Paattu open. Pause, resume or stop from the Cast panel.
