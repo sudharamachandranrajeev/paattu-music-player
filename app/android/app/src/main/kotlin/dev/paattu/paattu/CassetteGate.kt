@@ -1,12 +1,27 @@
 package dev.paattu.paattu
 
-internal fun playerTheme(value: Any?): String? = (value as? String)?.takeIf {
+internal fun selectedButtons(value: Any?): String =
+    (value as? Map<*, *>)?.get("buttons") as? String ?: "auto"
+
+internal fun resolveButtons(theme: String, choice: String?): String = when (choice) {
+    "original", "amber", "porcelain", "tape", "draft", "vinyl" -> choice
+    else -> when (theme) {
+        "silver" -> "porcelain"
+        "pocket" -> "tape"
+        "schematic" -> "draft"
+        "vinyl" -> "vinyl"
+        else -> "amber"
+    }
+}
+
+internal fun playerTheme(value: Any?): String? = ((if (value is Map<*, *>) value["theme"] else value) as? String)?.takeIf {
     it == "graphite" || it == "silver" || it == "pocket" || it == "schematic" || it == "vinyl"
 }
 
 /** One chance to open per focused foreground session. No pending launch or
  * persisted state survives a pause, leaving the app or activity recreation. */
 internal class CassetteGate {
+    var buttons = "auto"
     var theme: String? = null
         set(value) {
             field = playerTheme(value)

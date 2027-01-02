@@ -73,7 +73,7 @@ class MainActivity : AudioServiceActivity() {
             !isChangingConfigurations && !isInMultiWindowMode && !isInPictureInPictureMode) ?: return
         try {
             startActivity(Intent(this, LockPlayerActivity::class.java)
-                .putExtra("theme", theme).putExtra("automatic", true))
+                .putExtra("buttons", cassetteGate.buttons).putExtra("theme", theme).putExtra("automatic", true))
         } catch (_: RuntimeException) {
             // Some Android variants decline a launch as the display goes off.
             // The standard media card remains available.
@@ -106,7 +106,8 @@ class MainActivity : AudioServiceActivity() {
                     cassetteGate.leave()
                     val theme = playerTheme(call.arguments) ?: "graphite"
                     try {
-                        startActivity(Intent(this, LockPlayerActivity::class.java).putExtra("theme", theme))
+                        startActivity(Intent(this, LockPlayerActivity::class.java)
+                            .putExtra("buttons", selectedButtons(call.arguments)).putExtra("theme", theme))
                         result.success(null)
                     } catch (error: RuntimeException) {
                         result.error("cassette", "Unable to open player", null)

@@ -47,9 +47,10 @@ class _PaattuAppState extends State<PaattuApp> with WidgetsBindingObserver {
     _syncPicture();
     final settings = widget.state.settings;
     final theme = settings.autoCassette && widget.state.player.playing ? settings.lockPlayer : 'off';
-    if (theme == _sent) return;
-    _sent = theme;
-    unawaited(setAutomaticCassette(theme));
+    final key = '$theme/${settings.lockButtons.name}';
+    if (key == _sent) return;
+    _sent = key;
+    unawaited(setAutomaticCassette(theme, settings.lockButtons.name));
   }
 
   @override

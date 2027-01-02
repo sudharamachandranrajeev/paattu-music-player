@@ -2,6 +2,17 @@ package dev.paattu.paattu
 
 // Standalone JVM assertions. No Android device, wall clock, or I/O required.
 fun main() {
+    check(playerTheme(mapOf("theme" to "off", "buttons" to "tape")) == null)
+    check(playerTheme(mapOf("buttons" to "silver")) == null)
+    for ((theme, style) in mapOf("graphite" to "amber", "silver" to "porcelain",
+            "pocket" to "tape", "schematic" to "draft", "vinyl" to "vinyl")) {
+        val args = mapOf("theme" to theme, "buttons" to "original")
+        check(playerTheme(args) == theme)
+        check(resolveButtons(theme, selectedButtons(args)) == "original")
+        check(resolveButtons(theme, "auto") == style)
+        check(resolveButtons(theme, "unknown") == style)
+        check(resolveButtons(theme, "draft") == "draft")
+    }
     val gate = CassetteGate()
     for (choice in listOf("graphite", "silver", "pocket", "schematic", "vinyl")) {
         val player = CassetteGate()

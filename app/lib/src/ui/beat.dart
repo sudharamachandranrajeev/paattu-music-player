@@ -46,6 +46,7 @@ class Beat extends ChangeNotifier {
   void settle() {
     level = 0;
     punch = 0;
+    now = _lastRipple = Duration.zero;
     ripples.clear();
     notifyListeners();
   }

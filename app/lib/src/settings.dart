@@ -262,6 +262,24 @@ const themes = [
   ),
 ];
 
+enum ControlPanel {
+  close('Close trio'), original('Original'), discs('Floating discs'), split('Split levels'), studio('Studio keys'), open('Open air');
+  const ControlPanel(this.label);
+  final String label;
+}
+
+enum PlayPulse {
+  original('Original heartbeat'), echo('Soft echo'), equalizer('Equalizer'), orbit('Double orbit'), iris('Iris'), signal('Signal lines');
+  const PlayPulse(this.label);
+  final String label;
+}
+
+enum LockButtons {
+  auto('Match player'), original('Original'), amber('Amber rail'), porcelain('Porcelain keys'), tape('Tape deck'), draft('Drafting table'), vinyl('Vinyl & chrome');
+  const LockButtons(this.label);
+  final String label;
+}
+
 PaattuTheme themeById(String id) => themes.firstWhere((t) => t.id == id, orElse: () => themes.first);
 
 /// How Now Playing shows the song. The names are what settings.json and the
@@ -349,6 +367,18 @@ class Settings extends ChangeNotifier {
     'schematic': 'Schematic',
     'vinyl': 'Vinyl',
   };
+
+  T _choice<T extends Enum>(String key, List<T> choices) =>
+      choices.firstWhere((v) => v.name == _data[key], orElse: () => choices.first);
+
+  ControlPanel get controlPanel => _choice('controlPanel', ControlPanel.values);
+  set controlPanel(ControlPanel v) => _set('controlPanel', v.name);
+  PlayPulse get playPulse => _choice('playPulse', PlayPulse.values);
+  set playPulse(PlayPulse v) => _set('playPulse', v.name);
+  LockButtons get lockButtons => _choice('lockButtons', LockButtons.values);
+  set lockButtons(LockButtons v) => _set('lockButtons', v.name);
+  bool get modeDots => _data['modeDots'] != false;
+  set modeDots(bool v) => _set('modeDots', v);
 
   String get lockPlayer => switch (_data['lockPlayer']) {
     null when !_data.containsKey('lockPlayer') => 'graphite',

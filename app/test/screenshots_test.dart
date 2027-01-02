@@ -137,6 +137,23 @@ void main() {
       await shot('home-$mode');
       app.navigator.currentState!.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const NowPlayingPage()));
       await shot('now-playing-$mode');
+      if (mode == 'dark') {
+        for (final (panel, pulse) in [
+          (ControlPanel.discs, PlayPulse.echo),
+          (ControlPanel.split, PlayPulse.equalizer),
+          (ControlPanel.studio, PlayPulse.orbit),
+          (ControlPanel.open, PlayPulse.iris),
+          (ControlPanel.close, PlayPulse.signal),
+          (ControlPanel.original, PlayPulse.original),
+        ]) {
+          app.settings.controlPanel = panel;
+          app.settings.playPulse = pulse;
+          await shot('controls-${panel.name}-${pulse.name}', numbered: false);
+          expect(find.byType(SongVideoHost), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+        app.settings.controlPanel = ControlPanel.close;
+      }
       app.navigator.currentState!.pop();
       await settle();
       if (mode == 'dark') {
@@ -152,6 +169,17 @@ void main() {
         await shot('now-playing-landscape-video-$mode');
         app.settings.videoMode = false;
         await shot('now-playing-landscape-$mode');
+        app.settings.controlPanel = ControlPanel.split;
+        app.settings.playPulse = PlayPulse.orbit;
+        tester.view.physicalSize = const Size(2220, 1080);
+        await shot('controls-landscape', numbered: false);
+        await tester.drag(find.byType(TransportBar), const Offset(0, -105));
+        await settle();
+        expect(find.byTooltip('Sound').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Queue').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        app.settings.controlPanel = ControlPanel.close;
+        app.settings.playPulse = PlayPulse.original;
         app.navigator.currentState!.pop();
         tester.view.physicalSize = const Size(1170, 2532);
         await settle();
@@ -191,6 +219,21 @@ void main() {
         await shot('porcelain-settings');
         app.settings.themeId = 'porcelain-dark';
         await shot('porcelain-dark-settings', numbered: false);
+        final scrollable = find.descendant(of: list, matching: find.byType(Scrollable)).first;
+        tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+        await settle();
+        await tester.scrollUntilVisible(find.text('Playback controls'), 300, scrollable: scrollable);
+        await Scrollable.ensureVisible(tester.element(find.text('Playback controls')), alignment: .18);
+        await settle();
+        await tap(find.text('Now Playing bar'));
+        await tap(find.text('Studio keys'));
+        await tap(find.text('Play and pause animation'));
+        await tap(find.text('Double orbit'));
+        expect(app.settings.controlPanel, ControlPanel.studio);
+        expect(app.settings.playPulse, PlayPulse.orbit);
+        await shot('controls-settings', numbered: false);
+        app.settings.controlPanel = ControlPanel.close;
+        app.settings.playPulse = PlayPulse.original;
         tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position.jumpTo(0);
         await shot('porcelain-picker', numbered: false);
         expect(find.text('Porcelain Dark'), findsOneWidget);

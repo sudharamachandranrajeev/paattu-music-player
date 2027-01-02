@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 — Personal playback controls
+
+- Open Settings → Playback controls to choose a Now Playing bar and play animation independently. Close trio brings larger skip buttons closer to the original heartbeat. Try Floating discs, Split levels, Studio keys or Open air, or choose Original to restore the previous layout.
+- Choose Soft echo, Equalizer, Double orbit, Iris or Signal lines for a song-responsive play button. Dots can mark active shuffle and repeat modes. The heartbeat resumes promptly after pausing.
+- Under Settings → Lock screen player, use Match player or choose Amber rail, Porcelain keys, Tape deck, Drafting table, Vinyl & chrome or Original. Your theme and automatic display preferences stay as selected.
+- Install the Android phone APK over the official app and choose Update. Keep your app installed and its storage intact to retain playlists, settings and listening history.
+
 ## 1.5.0 — Pocket Tape, Schematic and Vinyl
 
 - Pick a lock screen player in Settings. Pocket Tape has vertical reels, Schematic shows track progress on a dial, and Vinyl moves the tonearm across the record. Graphite, Silver and Android controls remain available.

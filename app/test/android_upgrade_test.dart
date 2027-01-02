@@ -11,7 +11,7 @@ import 'package:paattu/src/update.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('1.4.0 files survive upgrade, edits, Android installer handoff and restart', () async {
+  test('1.5.0 files survive upgrade, edits, Android installer handoff and restart', () async {
     final dir = await Directory.systemTemp.createTemp('paattu-upgrade-');
     addTearDown(() => dir.delete(recursive: true));
     final library = File('${dir.path}/library.json');
@@ -47,6 +47,9 @@ void main() {
     expect([for (final file in files) await file.readAsString()], before);
     expect(songs.playlistTracks('paattu-drive').map((t) => t['id']), ['b', 'a']);
     expect(log.plays, oldPlays);
+    expect(prefs.controlPanel, ControlPanel.close);
+    expect(prefs.playPulse, PlayPulse.original);
+    expect(prefs.lockButtons, LockButtons.auto);
     expect(prefs.autoCassette, isFalse);
     for (final flush in [songs.flush, prefs.flush, log.flush]) {
       saveBeforeClosing(flush);
@@ -58,6 +61,10 @@ void main() {
     songs.addTracks('paattu-drive', [extra]);
     songs.changed();
     prefs.videoBlur = 33;
+    prefs.controlPanel = ControlPanel.studio;
+    prefs.playPulse = PlayPulse.orbit;
+    prefs.lockButtons = LockButtons.tape;
+    prefs.modeDots = false;
     log.played(extra, 40, length: 160, at: DateTime.utc(2026));
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     addTearDown(() => messenger.setMockMethodCallHandler(updateChannel, null));
@@ -70,7 +77,7 @@ void main() {
       handedOff = true;
       return true;
     });
-    final updater = UpdateManager(currentVersion: '1.5.0', dir: dir, os: 'android');
+    final updater = UpdateManager(currentVersion: '1.6.0', dir: dir, os: 'android');
     final apk = File('${dir.path}/mock.apk');
     // Block the atomic temporary file without relying on permissions or a full disk.
     final obstruction = await Directory('${settings.path}.$pid.tmp').create();
@@ -87,6 +94,10 @@ void main() {
     expect(reopened.playlistTracks('paattu-drive').map((t) => t['title']), ['Sun', 'Rain', 'Night']);
     expect(reopened.isFavourite('a'), isTrue);
     expect(options.theme.id, 'porcelain');
+    expect(options.controlPanel, ControlPanel.studio);
+    expect(options.playPulse, PlayPulse.orbit);
+    expect(options.lockButtons, LockButtons.tape);
+    expect(options.modeDots, isFalse);
     expect(options.discoverHome, isFalse);
     expect(options.nowPlayingStyle, NowPlayingStyle.scene);
     expect(options.lockPlayer, 'silver');

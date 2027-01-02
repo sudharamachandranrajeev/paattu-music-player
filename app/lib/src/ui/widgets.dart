@@ -239,7 +239,8 @@ Future<void> openCassette(AppState app) async {
     return;
   }
   try {
-    await const MethodChannel('dev.paattu.paattu/device').invokeMethod<void>('cassette', app.settings.lockPlayer);
+    await const MethodChannel('dev.paattu.paattu/device').invokeMethod<void>('cassette',
+        {'theme': app.settings.lockPlayer, 'buttons': app.settings.lockButtons.name});
   } catch (_) {
     app.toast('The lock screen player could not open');
   }

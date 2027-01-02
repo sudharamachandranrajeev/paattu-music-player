@@ -30,6 +30,7 @@ import 'video_background.dart';
 import 'widgets.dart';
 
 part 'scene_player.dart';
+part 'transport.dart';
 
 void openNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
       pageBuilder: (_, _, _) => const NowPlayingPage(),
@@ -256,6 +257,7 @@ class NowPlayingPage extends StatelessWidget {
         ),
       ),
     );
+    final panelHeight = _domeHeight + (app.settings.controlPanel == ControlPanel.split ? 48 : 0);
     final dome = _Dome(app: app, track: track, playing: playing, loading: loading);
     Widget square(Widget child) =>
         Center(child: Padding(padding: const EdgeInsets.all(24), child: AspectRatio(aspectRatio: 1, child: child)));
@@ -342,7 +344,7 @@ class NowPlayingPage extends StatelessWidget {
               // A short window (a phone on its side): the picture on the
               // left as tall as it goes, the controls beside it, nothing to
               // scroll.
-              if (page.maxWidth > page.maxHeight && page.maxHeight < _barHeight + _domeHeight + 40) {
+              if (page.maxWidth > page.maxHeight && page.maxHeight < _barHeight + panelHeight + 40) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -354,8 +356,12 @@ class NowPlayingPage extends StatelessWidget {
                         child: Column(
                           children: [
                             bar,
-                            const Spacer(),
-                            _Dome(app: app, track: track, playing: playing, loading: loading, compact: true),
+                            Expanded(child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: SingleChildScrollView(
+                                child: _Dome(app: app, track: track, playing: playing, loading: loading, compact: true),
+                              ),
+                            )),
                           ],
                         ),
                       ),
@@ -367,7 +373,7 @@ class NowPlayingPage extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: wide ? 560 : double.infinity),
                   child: LayoutBuilder(builder: (context, box) {
-                    final room = box.maxHeight - _barHeight - _domeHeight;
+                    final room = box.maxHeight - _barHeight - panelHeight;
                     final info = settings.songInfo && room - _infoHeight > 120;
                     final arc = room - _arcHeight - (info ? _infoHeight : 0) > 120;
                     return Column(
@@ -926,6 +932,9 @@ class _Dome extends StatelessWidget {
                     final state = snapshot.data;
                     final shuffle = state?.shuffleMode == AudioServiceShuffleMode.all;
                     final repeat = state?.repeatMode ?? AudioServiceRepeatMode.none;
+                    if (app.settings.controlPanel != ControlPanel.original) {
+                      return TransportBar.live(app, compact, shuffle, repeat);
+                    }
                     return SizedBox(
                       height: compact ? 80 : 104,
                       child: Row(
@@ -966,9 +975,9 @@ class _Dome extends StatelessWidget {
                                     ? SizedBox.square(
                                         dimension: 80,
                                         child: FittedBox(
-                                            child: _BigPlay(playing: playing, loading: loading, onPressed: player.togglePlay)),
+                                            child: _BigPlay(pulse: app.settings.playPulse, playing: playing, loading: loading, onPressed: player.togglePlay)),
                                       )
-                                    : _BigPlay(playing: playing, loading: loading, onPressed: player.togglePlay),
+                                    : _BigPlay(pulse: app.settings.playPulse, playing: playing, loading: loading, onPressed: player.togglePlay),
                               ],
                             ),
                           ),
@@ -1134,7 +1143,8 @@ class _DomePainter extends CustomPainter {
 /// inner ring swells with how loud it is, the outer one and the glow kick on
 /// its beats, and the hardest beats send a ripple out.
 class _BigPlay extends StatelessWidget {
-  const _BigPlay({required this.playing, required this.loading, required this.onPressed});
+  final PlayPulse pulse;
+  const _BigPlay({required this.pulse, required this.playing, required this.loading, required this.onPressed});
   final bool playing;
   final bool loading;
   final Future<void> Function() onPressed;
@@ -1145,6 +1155,9 @@ class _BigPlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (pulse != PlayPulse.original) {
+      return _PulseKey(pulse, playing, loading, onPressed);
+    }
     return Semantics(
       button: true,
       label: playing ? 'Pause' : 'Play',

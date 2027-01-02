@@ -500,6 +500,9 @@ class _SceneControls extends StatelessWidget {
                   builder: (context, snapshot) {
                     final shuffle = snapshot.data?.shuffleMode == AudioServiceShuffleMode.all;
                     final repeat = snapshot.data?.repeatMode ?? AudioServiceRepeatMode.none;
+                    if (app.settings.controlPanel != ControlPanel.original) {
+                      return TransportBar.live(app, compact, shuffle, repeat);
+                    }
                     return FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Row(
@@ -518,7 +521,10 @@ class _SceneControls extends StatelessWidget {
                           ),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12),
-                            child: DecoratedBox(
+                            child: app.settings.playPulse != PlayPulse.original
+                                ? SizedBox.square(dimension: size, child: FittedBox(child: _PulseKey(
+                                    app.settings.playPulse, player.playing, loading, player.togglePlay)))
+                                : DecoratedBox(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 gradient: LinearGradient(

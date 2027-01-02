@@ -26,6 +26,8 @@ import '../update.dart';
 import '../util.dart';
 import 'glass.dart';
 import 'offline_page.dart';
+import 'now_playing.dart';
+import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 import 'sound_page.dart';
 import 'taste_page.dart';
 import 'widgets.dart';
@@ -42,6 +44,33 @@ File? desktopLibrary() {
   if (base == null) return null;
   final file = File('$base/paattu/library.json');
   return file.existsSync() ? file : null;
+}
+
+class _ControlChoice<T> extends StatelessWidget {
+  const _ControlChoice(this.title, this.icon, this.values, this.value, this.label, this.change);
+  final String title;
+  final IconData icon;
+  final List<T> values;
+  final T value;
+  final String Function(T) label;
+  final ValueChanged<T> change;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(icon), title: Text(title), subtitle: Text(label(value)),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () async {
+      final selected = await showDialog<T>(context: context, builder: (context) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final v in values) ListTile(
+            selected: v == value,
+            leading: Icon(v == value ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+            title: Text(label(v)), onTap: () => Navigator.pop(context, v)),
+        ]));
+      if (selected != null && context.mounted) change(selected);
+    },
+  );
 }
 
 class SettingsPage extends StatelessWidget {
@@ -282,6 +311,9 @@ class SettingsPage extends StatelessWidget {
                 ),
                 LockThemePicker(selected: settings.lockPlayer, onChanged: (id) => settings.lockPlayer = id),
                 if (settings.lockPlayer != 'system')
+                  _ControlChoice<LockButtons>('Lock screen buttons', Icons.skip_next_rounded,
+                    LockButtons.values, settings.lockButtons, (v) => v.label, (v) => settings.lockButtons = v),
+                if (settings.lockPlayer != 'system')
                   SwitchListTile(
                     secondary: const Icon(Icons.lock_clock_outlined),
                     title: const Text('Automatically show player when locked'),
@@ -311,6 +343,24 @@ class SettingsPage extends StatelessWidget {
                   ),
               ]),
             ],
+            const SectionHeader('Playback controls'),
+            GlassGroup(children: [
+              if (settings.controlPanel != ControlPanel.original)
+                ExcludeSemantics(child: IgnorePointer(child: TransportBar(
+                  panel: settings.controlPanel, pulse: settings.playPulse, dots: settings.modeDots,
+                  shuffle: true, repeat: AudioServiceRepeatMode.one, playing: false, loading: false,
+                  toggle: () async {}, previous: () {}, next: () {}, mix: () {}, loop: () {},
+                ))),
+              _ControlChoice<ControlPanel>('Now Playing bar', Icons.tune_rounded,
+                ControlPanel.values, settings.controlPanel, (v) => v.label, (v) => settings.controlPanel = v),
+              _ControlChoice<PlayPulse>('Play and pause animation', Icons.graphic_eq,
+                PlayPulse.values, settings.playPulse, (v) => v.label, (v) => settings.playPulse = v),
+              if (settings.controlPanel != ControlPanel.original)
+                SwitchListTile(
+                  title: const Text('Shuffle and repeat dots'),
+                  subtitle: const Text('Mark active modes with a dot as well as colour'),
+                  value: settings.modeDots, onChanged: (v) => settings.modeDots = v),
+            ]),
             const SectionHeader('Now Playing'),
             GlassGroup(
               children: [

@@ -51,10 +51,10 @@ Future<void> offerCassetteVideo(Map<String, Object>? source) async {
   }
 }
 
-Future<void> setAutomaticCassette(String theme) async {
+Future<void> setAutomaticCassette(String theme, [String buttons = 'auto']) async {
   if (!Platform.isAndroid || onTv) return;
   try {
-    await _cassette.invokeMethod<void>('autoCassette', theme);
+    await _cassette.invokeMethod<void>('autoCassette', {'theme': theme, 'buttons': buttons});
   } on PlatformException catch (error) {
     problemLog.warn('Automatic cassette: ${error.code}');
   } on MissingPluginException {

@@ -60,7 +60,7 @@ class CassetteBridge : FlutterPlugin {
                 app.startActivity(Intent(app, LockPlayerActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                    .putExtra("theme", theme).putExtra("automatic", true))
+                    .putExtra("buttons", gate.buttons).putExtra("theme", theme).putExtra("automatic", true))
             } catch (_: RuntimeException) {
                 cassetteWake.end("blocked")
                 // Android may deny background launches. Keep normal media controls.
@@ -97,7 +97,10 @@ class CassetteBridge : FlutterPlugin {
             when (call.method) {
                 "wakeStatus" -> return@setMethodCallHandler result.success(
                     if (gate.theme == null) "idle" else cassetteWake.status)
-                "autoCassette" -> arm(call.arguments as? String)
+                "autoCassette" -> {
+                    gate.buttons = selectedButtons(call.arguments)
+                    arm(playerTheme(call.arguments))
+                }
                 "cassetteVideo" -> CassetteVideo.offer(call.arguments)
                 else -> return@setMethodCallHandler result.notImplemented()
             }

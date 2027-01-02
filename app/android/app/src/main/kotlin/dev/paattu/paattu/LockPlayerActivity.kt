@@ -105,6 +105,7 @@ class LockPlayerActivity : Activity() {
         }
     }
 
+    private val controlsStyle by lazy { resolveButtons(face, intent.getStringExtra("buttons")) }
     private val face by lazy { playerTheme(intent.getStringExtra("theme")) ?: "graphite" }
     private val silver get() = face == "silver" || face == "schematic"
     private val ink get() = if (silver) 0xff211f2c.toInt() else 0xfffbf9f2.toInt()
@@ -282,7 +283,9 @@ class LockPlayerActivity : Activity() {
         toggle.isEnabled = !busy && (can(PlaybackState.ACTION_PLAY_PAUSE) ||
             can(if (playing) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY))
         toggle.contentDescription = if (busy) "Loading" else if (playing) "Pause" else "Play"
-        toggle.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        val key = toggle as? TransportKey
+        if (key != null) key.pausing = playing
+        else toggle.setImageResource(if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
         for (button in listOf(previous, toggle, next)) button.alpha = if (button.isEnabled) 1f else 0.4f
         refresh()
     }
@@ -477,17 +480,48 @@ class LockPlayerActivity : Activity() {
         timeline.addView(duration)
         right.addView(timeline, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        previous = button(android.R.drawable.ic_media_previous, "Previous song") { session?.transportControls?.skipToPrevious() }
-        toggle = button(android.R.drawable.ic_media_play, "Play", true) {
+        fun transport(icon: Int, label: String, index: Int, action: () -> Unit): ImageButton =
+            if (controlsStyle == "original") button(icon, label, index == 0, action)
+            else TransportKey(this, controlsStyle, index).apply {
+                contentDescription = label
+                setOnClickListener { action() }
+            }
+        previous = transport(android.R.drawable.ic_media_previous, "Previous song", -1) { session?.transportControls?.skipToPrevious() }
+        toggle = transport(android.R.drawable.ic_media_play, "Play", 0) {
             if (playback?.state == PlaybackState.STATE_PLAYING) session?.transportControls?.pause()
             else session?.transportControls?.play()
         }
-        next = button(android.R.drawable.ic_media_next, "Next song") { session?.transportControls?.skipToNext() }
-        controls.addView(previous, LayoutParams(dp(54), dp(54)))
-        controls.addView(toggle, LayoutParams(dp(72), dp(72)).apply {
-            setMargins(dp(18), 0, dp(18), 0)
-        })
-        controls.addView(next, LayoutParams(dp(54), dp(54)))
+        next = transport(android.R.drawable.ic_media_next, "Next song", 1) { session?.transportControls?.skipToNext() }
+        if (controlsStyle == "original") {
+            controls.addView(previous, LayoutParams(dp(54), dp(54)))
+            controls.addView(toggle, LayoutParams(dp(72), dp(72)).apply {
+                setMargins(dp(18), 0, dp(18), 0)
+            })
+            controls.addView(next, LayoutParams(dp(54), dp(54)))
+        } else {
+            val keys = LinearLayout(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(if (controlsStyle == "tape") 12 else 36).toFloat()
+                    setColor(when (controlsStyle) {
+                        "porcelain" -> 0xffe3e8f0.toInt()
+                        "draft" -> 0xfff7f6ef.toInt()
+                        "tape" -> 0xff101115.toInt()
+                        else -> 0xcc17181e.toInt()
+                    })
+                    setStroke(dp(1), 0x35ffffff)
+                }
+                for (key in listOf(previous, toggle, next)) {
+                    addView(key, LayoutParams(0, dp(72), 1f))
+                }
+            }
+            controls.addView(keys, LayoutParams(dp(234), WRAP_CONTENT).apply { weight = 0f })
+            controls.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+                val target = minOf(dp(234), r - l)
+                if (target > 0 && keys.layoutParams.width != target) {
+                    keys.layoutParams = LayoutParams(target, WRAP_CONTENT)
+                }
+            }
+        }
         right.addView(controls, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
         root.addView(scroll, MATCH_PARENT, MATCH_PARENT)
         setContentView(root)
