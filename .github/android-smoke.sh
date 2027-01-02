@@ -12,7 +12,7 @@ phones=(dist/*-android.apk)
 apk=${phones[0]}
 # Exercise Android's real signature and package replacement checks before
 # publishing. Never uninstall or clear data if replacement is refused.
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.2 ]]; then
   previous=$(mktemp --suffix=.apk)
   curl --fail --location --retry 3 --output "$previous" \
     https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.6.0/Paattu-1.6.0-android.apk
@@ -26,10 +26,10 @@ if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
   adb shell pm grant dev.paattu.paattu android.permission.POST_NOTIFICATIONS
 fi
 adb install -r "$apk"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.2 ]]; then
   details=$(adb shell dumpsys package dev.paattu.paattu)
-  grep -Eq 'versionCode=10601([[:space:]]|$)' <<< "$details"
-  echo "Verified in-place replacement of official Paattu 1.6.0 with build 10601"
+  grep -Eq 'versionCode=10602([[:space:]]|$)' <<< "$details"
+  echo "Verified in-place replacement of official Paattu 1.6.0 with build 10602"
   python3 .github/android-fixture.py verify
 fi
 adb logcat -c
@@ -59,6 +59,6 @@ if grep -qE 'must specify an icon resource id|Resources[$]NotFoundException' "$o
 fi
 grep -E ' flutter ' "$out/logcat.txt" | tail -20 || true
 echo "Paattu is up on the emulator"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.2 ]]; then
   python3 .github/android-fixture.py verify
 fi

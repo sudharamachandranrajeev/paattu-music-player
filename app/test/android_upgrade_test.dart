@@ -77,11 +77,11 @@ void main() {
       handedOff = true;
       return true;
     });
-    final updater = UpdateManager(currentVersion: '1.6.1', dir: dir, os: 'android');
+    final updater = UpdateManager(currentVersion: '1.6.2', dir: dir, os: 'android');
     final apk = File('${dir.path}/mock.apk');
     // Block the atomic temporary file without relying on permissions or a full disk.
     final obstruction = await Directory('${settings.path}.$pid.tmp').create();
-    final windows = UpdateManager(currentVersion: '1.6.1', dir: dir, os: 'windows');
+    final windows = UpdateManager(currentVersion: '1.6.2', dir: dir, os: 'windows');
     await expectLater(windows.install(File('${dir.path}/absent.exe')),
         throwsA(predicate((e) => '$e'.contains('Could not save'))));
     expect(await settings.readAsString(), before[1]);

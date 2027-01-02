@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.1 — Playback controls on every supported platform
+## 1.6.2 — Playback controls on every supported platform
 
 - Windows x64 and Linux x64 now have the same playback bar, heartbeat options and Porcelain themes as Android. Open Settings → Playback controls to choose your layout and animation.
 - The updater checks for the newest compatible installer, even when another platform received a newer release. On Windows, a failed save stops installer handoff so you can retry.

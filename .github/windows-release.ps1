@@ -14,7 +14,7 @@ iscc /Qp /DAppVersion=${env:PAATTU_VERSION} windows\installer\paattu.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
 Copy-Item build\installer\*.exe ..\dist\
 
-if ($env:GITHUB_REF -eq 'refs/tags/v1.6.1') {
+if ($env:GITHUB_REF -eq 'refs/tags/v1.6.2') {
     $previous = Join-Path $env:RUNNER_TEMP 'previous-setup.exe'
     Invoke-WebRequest 'https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.1.0/Paattu-1.1.0-windows-x64-setup.exe' -OutFile $previous
     if ((Get-FileHash $previous).Hash -ne 'c584abfcd198434970709d3c1a7f3c94e5be73a8554b142e5930eee7576c4fee') { throw 'Unexpected previous installer' }
@@ -55,9 +55,9 @@ try {
 } catch { Write-Warning "no screenshot: $_" }
 Stop-Process -Id $app.Id -Force
 if ($modules -notcontains 'libmpv-2.dll') { throw "Paattu is running but libmpv-2.dll isn't loaded" }
-if ($env:GITHUB_REF -eq 'refs/tags/v1.6.1') {
+if ($env:GITHUB_REF -eq 'refs/tags/v1.6.2') {
   $data = Join-Path $env:APPDATA 'Paattu\Paattu'
-  if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.6.1 on windows' -Quiet)) { throw 'New version did not open the same profile' }
+  if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.6.2 on windows' -Quiet)) { throw 'New version did not open the same profile' }
   $library = Get-Content "$data\library.json" -Raw | ConvertFrom-Json
   $prefs = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json
   $history = Get-Content "$data\history.json" -Raw | ConvertFrom-Json
