@@ -188,11 +188,11 @@ class UpdateManager extends ChangeNotifier {
   /// The checked file, once it's downloaded.
   File? downloaded;
 
-  /// The newest release on GitHub, or null when it couldn't be read (no
-  /// internet, or a repository that isn't public — GitHub answers 404 then).
+  /// Prefer compatible files. If the feed contains none, keep the newest
+  /// release so check() can distinguish a missing installer from a network error.
   Future<Release?> latest() async {
     final list = await _releases();
-    return list == null ? null : newestRelease(list);
+    return newestRelease(list, os: platform, tv: onTv) ?? newestRelease(list);
   }
 
   /// The versions before this one that have a file for this device, newest
@@ -380,19 +380,18 @@ class UpdateManager extends ChangeNotifier {
   /// a phone hands the APK to its installer, Windows runs the setup, and a
   /// Linux AppImage is replaced where it stands.
   Future<void> install(File file) async {
+    // Both installers may close Paattu. Keep it open if a document failed.
+    if (platform == 'android' || platform == 'windows') {
+      try {
+        await saveBeforeUpdate();
+      } catch (_) {
+        throw SourceException('Could not save your changes. Check free space and retry the update.');
+      }
+    }
     switch (platform) {
       case 'android':
-        // The package installer can stop this process during replacement.
-        try {
-          await saveBeforeUpdate();
-        } catch (_) {
-          throw SourceException('Could not save your changes. Check free space and retry the update.');
-        }
         await updateChannel.invokeMethod<bool>('installApk', {'path': file.path});
       case 'windows':
-        // The installer closes the running app (CloseApplications) and offers
-        // to start the new one when it's done: what waits to be saved first.
-        await saveEverything();
         await Process.start(file.path, ['/CURRENTUSER', '/NORESTART'], mode: ProcessStartMode.detached);
         problemLog.info('update: the installer is running; Paattu is closing');
         await problemLog.flush();
@@ -470,13 +469,14 @@ List<Release> earlierReleases(Object? list, String current, String os, {bool tv 
 
 /// The newest version among GitHub's list of releases (pre-releases count;
 /// drafts don't), or null when there's none.
-Release? newestRelease(Object? list) {
+Release? newestRelease(Object? list, {String? os, bool tv = false}) {
   Release? best;
   for (final item in list is List ? list : const []) {
     final json = asJson(item);
     if (json['draft'] == true) continue;
     final release = Release.fromJson(json);
     if (release.version.isEmpty) continue;
+    if (os != null && release.installerFor(os, tv: tv) == null) continue;
     if (best == null || isNewerVersion(release.version, best.version)) best = release;
   }
   return best;

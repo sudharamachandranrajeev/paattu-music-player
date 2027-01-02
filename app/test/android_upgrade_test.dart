@@ -11,7 +11,7 @@ import 'package:paattu/src/update.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('1.5.0 files survive upgrade, edits, Android installer handoff and restart', () async {
+  test('1.6.0 files survive upgrade, edits, Android installer handoff and restart', () async {
     final dir = await Directory.systemTemp.createTemp('paattu-upgrade-');
     addTearDown(() => dir.delete(recursive: true));
     final library = File('${dir.path}/library.json');
@@ -77,10 +77,14 @@ void main() {
       handedOff = true;
       return true;
     });
-    final updater = UpdateManager(currentVersion: '1.6.0', dir: dir, os: 'android');
+    final updater = UpdateManager(currentVersion: '1.6.1', dir: dir, os: 'android');
     final apk = File('${dir.path}/mock.apk');
     // Block the atomic temporary file without relying on permissions or a full disk.
     final obstruction = await Directory('${settings.path}.$pid.tmp').create();
+    final windows = UpdateManager(currentVersion: '1.6.1', dir: dir, os: 'windows');
+    await expectLater(windows.install(File('${dir.path}/absent.exe')),
+        throwsA(predicate((e) => '$e'.contains('Could not save'))));
+    expect(await settings.readAsString(), before[1]);
     await expectLater(updater.install(apk), throwsA(predicate((e) => '$e'.contains('Could not save'))));
     expect(handedOff, isFalse);
     expect(await settings.readAsString(), before[1]);

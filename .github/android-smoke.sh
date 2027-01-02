@@ -12,24 +12,24 @@ phones=(dist/*-android.apk)
 apk=${phones[0]}
 # Exercise Android's real signature and package replacement checks before
 # publishing. Never uninstall or clear data if replacement is refused.
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.0 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
   previous=$(mktemp --suffix=.apk)
   curl --fail --location --retry 3 --output "$previous" \
-    https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.5.0/Paattu-1.5.0-android.apk
-  echo "2429865b19573ab0e729fd8ba263de3e5242403e5d8c0c37043088ff7249c160  $previous" | sha256sum --check -
+    https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.6.0/Paattu-1.6.0-android.apk
+  echo "61948a5a1096628bf0c91188620ddcc97ec25bb0c5d95e65ed670d96c06f9c0d  $previous" | sha256sum --check -
   adb install "$previous"
   rm "$previous"
   details=$(adb shell dumpsys package dev.paattu.paattu)
-  grep -Eq 'versionCode=10500([[:space:]]|$)' <<< "$details"
-  echo "Verified official Paattu 1.5.0 installed (build 10500)"
+  grep -Eq 'versionCode=10600([[:space:]]|$)' <<< "$details"
+  echo "Verified official Paattu 1.6.0 installed (build 10600)"
   python3 .github/android-fixture.py seed
   adb shell pm grant dev.paattu.paattu android.permission.POST_NOTIFICATIONS
 fi
 adb install -r "$apk"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.0 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
   details=$(adb shell dumpsys package dev.paattu.paattu)
-  grep -Eq 'versionCode=10600([[:space:]]|$)' <<< "$details"
-  echo "Verified in-place replacement of official Paattu 1.5.0 with build 10600"
+  grep -Eq 'versionCode=10601([[:space:]]|$)' <<< "$details"
+  echo "Verified in-place replacement of official Paattu 1.6.0 with build 10601"
   python3 .github/android-fixture.py verify
 fi
 adb logcat -c
@@ -59,6 +59,6 @@ if grep -qE 'must specify an icon resource id|Resources[$]NotFoundException' "$o
 fi
 grep -E ' flutter ' "$out/logcat.txt" | tail -20 || true
 echo "Paattu is up on the emulator"
-if [[ ${GITHUB_REF:-} == refs/tags/v1.6.0 ]]; then
+if [[ ${GITHUB_REF:-} == refs/tags/v1.6.1 ]]; then
   python3 .github/android-fixture.py verify
 fi

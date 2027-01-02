@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1 — Playback controls on every supported platform
+
+- Windows x64 and Linux x64 now have the same playback bar, heartbeat options and Porcelain themes as Android. Open Settings → Playback controls to choose your layout and animation.
+- The updater checks for the newest compatible installer, even when another platform received a newer release. On Windows, a failed save stops installer handoff so you can retry.
+- Windows users can run the setup executable over the existing installation. Android users should choose Update. Keep your existing installation and app data in place.
+- Downloads include the Windows installer and portable ZIP, Linux AppImage and tarball, and separate Android phone and TV APKs.
+
 ## 1.6.0 — Personal playback controls
 
 - Open Settings → Playback controls to choose a Now Playing bar and play animation independently. Close trio brings larger skip buttons closer to the original heartbeat. Try Floating discs, Split levels, Studio keys or Open air, or choose Original to restore the previous layout.

@@ -211,6 +211,22 @@ e0375d7da54d6023e8a14472a3bf4a98ec6693aab9100f17e3122f73460dc18b  Paattu-0.7.1-w
   });
 
   group('newestRelease', () {
+    test('platform-only releases do not hide compatible updates', () {
+      final list = [
+        _release('1.7.0', assets: [_asset('Paattu-1.7.0-android.apk')]),
+        _release('1.6.1', assets: [
+          _asset('Paattu-1.6.1-windows-x64-setup.exe'),
+          _asset('Paattu-1.6.1-linux-x86_64.AppImage'),
+        ]),
+        _release('1.8.0', assets: [_asset('Paattu-1.8.0-android-tv.apk')]),
+        _release('1.9.0', assets: [_asset('Paattu-1.9.0-windows-x64-portable.zip')]),
+      ];
+      expect(newestRelease(list, os: 'windows')?.version, '1.6.1');
+      expect(newestRelease(list, os: 'linux')?.version, '1.6.1');
+      expect(newestRelease(list, os: 'android')?.version, '1.7.0');
+      expect(newestRelease(list, os: 'android', tv: true)?.version, '1.8.0');
+      expect(newestRelease(list, os: 'macos'), isNull);
+    });
     test('pre-releases count, drafts and untagged ones don\'t', () {
       final list = [
         {'tag_name': 'v0.8.1', 'prerelease': true, 'assets': []},
