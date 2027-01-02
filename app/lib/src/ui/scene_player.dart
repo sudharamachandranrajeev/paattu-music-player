@@ -66,6 +66,7 @@ class _ScenePlayerState extends State<ScenePlayer> with SingleTickerProviderStat
             ),
           ),
         ),
+        CastButton(app.player),
         IconButton(
           tooltip: 'More',
           icon: const Icon(Icons.more_horiz_rounded),

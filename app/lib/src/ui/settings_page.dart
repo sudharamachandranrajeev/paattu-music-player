@@ -25,6 +25,7 @@ import '../sources/jiosaavn.dart';
 import '../update.dart';
 import '../util.dart';
 import 'glass.dart';
+import 'cast_panel.dart';
 import 'offline_page.dart';
 import 'now_playing.dart';
 import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
@@ -204,6 +205,7 @@ class SettingsPage extends StatelessWidget {
             const SectionHeader('Playback'),
             GlassGroup(
               children: [
+                CastButton(app.player, tile: true),
                 if (theme.platform == TargetPlatform.android)
                   SwitchListTile(
                     secondary: const Icon(Icons.volume_down_outlined),

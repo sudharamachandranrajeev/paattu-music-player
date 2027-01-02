@@ -137,7 +137,25 @@ void main() {
       await shot('home-$mode');
       app.navigator.currentState!.push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const NowPlayingPage()));
       await shot('now-playing-$mode');
+      for (final width in [320, 390, 520]) {
+        tester.view.physicalSize = Size(width * 3.0, 2532);
+        await settle();
+        final slots = [
+          for (var i = 0; i < 4; i++) tester.getRect(find.byKey(ValueKey('upcoming-$i'))),
+        ];
+        for (var i = 1; i < slots.length; i++) {
+          expect(slots[i].left - slots[i - 1].right, greaterThanOrEqualTo(9));
+        }
+      }
+      tester.view.physicalSize = const Size(1170, 2532);
+      await settle();
       if (mode == 'dark') {
+        await tap(find.byTooltip('Cast to a display'));
+        await shot('cast-panel', numbered: false);
+        expect(find.text('Find displays'), findsOneWidget);
+        expect(find.text('Mirror screen'), findsOneWidget);
+        app.navigator.currentState!.pop();
+        await settle();
         for (final (panel, pulse) in [
           (ControlPanel.discs, PlayPulse.echo),
           (ControlPanel.split, PlayPulse.equalizer),
@@ -305,6 +323,7 @@ void main() {
         expect(find.textContaining('Clouds at Dusk'), findsNothing);
         app.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const NowPlayingPage()));
         await shot('cinematic');
+        expect(find.byTooltip('Cast to a display'), findsOneWidget);
         expect(find.byType(SongVideoHost), findsOneWidget);
         expect(find.byType(ScenePlayer), findsOneWidget);
         for (final entry in [(find.byTooltip('Sleep timer'), 'Sleep timer'), (find.byType(CoverLyrics), 'Lyrics')]) {

@@ -14,10 +14,10 @@ iscc /Qp /DAppVersion=${env:PAATTU_VERSION} windows\installer\paattu.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
 Copy-Item build\installer\*.exe ..\dist\
 
-if ($env:GITHUB_REF -eq 'refs/tags/v1.6.2') {
+if ($env:GITHUB_REF -eq 'refs/tags/v1.7.0') {
     $previous = Join-Path $env:RUNNER_TEMP 'previous-setup.exe'
-    Invoke-WebRequest 'https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.1.0/Paattu-1.1.0-windows-x64-setup.exe' -OutFile $previous
-    if ((Get-FileHash $previous).Hash -ne 'c584abfcd198434970709d3c1a7f3c94e5be73a8554b142e5930eee7576c4fee') { throw 'Unexpected previous installer' }
+    Invoke-WebRequest 'https://github.com/sudharamachandranrajeev/paattu-music-player/releases/download/v1.6.2/Paattu-1.6.2-windows-x64-setup.exe' -OutFile $previous
+    if ((Get-FileHash $previous).Hash -ne '1ef5fa9d71505c16c376d99d3d3740dab76dc81553a61b2dad7802c9cff61daa') { throw 'Unexpected previous installer' }
     $p = Start-Process $previous -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw 'Previous setup failed' }
     $data = Join-Path $env:APPDATA 'Paattu\Paattu'
@@ -27,10 +27,10 @@ if ($env:GITHUB_REF -eq 'refs/tags/v1.6.2') {
     '{"version":1,"plays":[{"id":"a","at":1700000000,"heard":80,"length":200}],"removed":[],"tracks":{"a":{"id":"a","title":"Rain"}}}' | Set-Content "$data\history.json" -Encoding utf8NoBOM
     $old = Start-Process (Join-Path $env:LOCALAPPDATA 'Programs\Paattu\paattu.exe') -PassThru
     if ($old.WaitForExit(15000)) { throw 'Previous app exited early' }
-    if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.1.0 on windows' -Quiet)) { throw 'Old app did not open the expected profile' }
+    if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.6.2 on windows' -Quiet)) { throw 'Old app did not open the expected profile' }
     $old.Kill()
     if (!$old.WaitForExit(10000)) { throw 'Previous app did not close' }
-    Write-Output 'Official Windows 1.1.0 opened the test profile'
+    Write-Output 'Official Windows 1.6.2 opened the test profile'
 }
 
 Set-Location ..\dist
@@ -55,16 +55,16 @@ try {
 } catch { Write-Warning "no screenshot: $_" }
 Stop-Process -Id $app.Id -Force
 if ($modules -notcontains 'libmpv-2.dll') { throw "Paattu is running but libmpv-2.dll isn't loaded" }
-if ($env:GITHUB_REF -eq 'refs/tags/v1.6.2') {
+if ($env:GITHUB_REF -eq 'refs/tags/v1.7.0') {
   $data = Join-Path $env:APPDATA 'Paattu\Paattu'
-  if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.6.2 on windows' -Quiet)) { throw 'New version did not open the same profile' }
+  if (!(Select-String -LiteralPath "$data\paattu.log" -SimpleMatch 'Paattu 1.7.0 on windows' -Quiet)) { throw 'New version did not open the same profile' }
   $library = Get-Content "$data\library.json" -Raw | ConvertFrom-Json
   $prefs = Get-Content "$data\settings.json" -Raw | ConvertFrom-Json
   $history = Get-Content "$data\history.json" -Raw | ConvertFrom-Json
   if ($library.playlists.'paattu-drive'.tracks[0] -ne 'a' -or $library.tracks.a.title -ne 'Rain') { throw 'Playlist lost' }
   if ($prefs.theme -ne 'kasavu' -or $false -ne $prefs.balanceVolume -or $false -ne $prefs.discoverHome) { throw 'Settings lost' }
   if ($history.plays[0].id -ne 'a' -or $history.plays[0].heard -ne 80) { throw 'History lost' }
-  Write-Output 'Windows 1.1.0 upgraded in place with playlist, settings and play history intact'
+  Write-Output 'Windows 1.6.2 upgraded in place with playlist, settings and play history intact'
 }
 Start-Sleep -Seconds 2
 Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait

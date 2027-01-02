@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0 — Cast to a display
+
+- Open Cast in Now Playing or Settings to play the current song from the beginning on a compatible DLNA display. Keep Paattu open. Pause, resume or stop from the Cast panel.
+- Use trusted networks only. The temporary connection carries unencrypted media. Screen mirroring uses your system's display picker and may show other apps and notifications. Linux mirroring requires GNOME Network Displays.
+- Upcoming songs have separate tap targets and readable labels. Swipe across the row on smaller screens.
+- Update in place to keep your existing library, settings, downloads and listening history.
+
 ## 1.6.2 — Playback controls on every supported platform
 
 - Windows x64 and Linux x64 now have the same playback bar, heartbeat options and Porcelain themes as Android. Open Settings → Playback controls to choose your layout and animation.

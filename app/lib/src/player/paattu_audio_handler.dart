@@ -21,6 +21,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:rxdart/rxdart.dart';
 
+import '../cast/session.dart';
 import '../history.dart' show fullyPlayed;
 import '../log.dart';
 import '../offline.dart';
@@ -42,6 +43,14 @@ import 'song_cache.dart';
 String? playbackUnavailable;
 
 class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
+  final cast = SongCast();
+  Directory? get castFolder => _deck.castFolder;
+  ResolvedStream? get castSource {
+    if (_loading || _sleepFading || _index < 0 || _decks.isEmpty || !identical(_deck.castTrack, current.value)) return null;
+    final source = _deck.castMedia;
+    return source != null && (source.uri.scheme == 'file' || source.fresh && source.uri.scheme == 'https')
+        ? source : null;
+  }
   PaattuAudioHandler() {
     _decks.forEach(_watch);
     _liveDeck.listen((deck) => _positions.add(deck.player.position));
@@ -410,6 +419,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
       return;
     }
     _endFade();
+    unawaited(cast.stop());
     final generation = ++_generation;
     final track = _queue[index];
     _playIntent = autoplay;
@@ -572,16 +582,24 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   /// What [deck] should play for [way]: the song kept on this device, else
   /// this run's download of it, else its stream.
   AudioSource _source(_Deck deck, _Way way, ResolvedStream stream) {
+    deck.castTrack = null;
+    deck.castFolder = null;
+    deck.castMedia = stream;
     final key = _streamKey(way.track);
     deck.source = key;
     deck.loudnessDb = stream.loudnessDb;
     // A song kept offline arrives as a file: stream (offline.dart).
     if (stream.uri.scheme == 'file') {
+      deck.castFolder = offline?.dir;
       deck.cached = null;
       deck.saved = key;
       return AudioSource.file(stream.uri.toFilePath(), tag: trackId(way.track));
     }
     final file = way.attempt == 0 ? cache?.file(key) : null;
+    if (file != null) {
+      deck.castMedia = ResolvedStream(file.uri, codec: stream.codec);
+      deck.castFolder = cache?.dir;
+    }
     deck.cached = file == null ? null : key;
     deck.saved = null;
     return file != null
@@ -625,6 +643,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _showSong(Json track, String label) {
+    _deck.castTrack = track;
     current.add(track);
     quality.add(label);
     final item = _mediaItem(track, _player.duration);
@@ -650,6 +669,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Play the song made ready on the spare deck, at once or fading in.
   Future<void> _swapTo(_Ready ready, {required bool play, bool fade = false}) async {
+    unawaited(cast.stop());
     final old = _deck, next = ready.deck;
     _matchVolume(next);
     _live = _decks.indexOf(next);
@@ -757,6 +777,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> _sleepNow() async {
     final fade = ++_sleepFade;
     _sleepFading = true;
+    unawaited(cast.stop());
     sleep.noticed();
     _endFade(); // a cross-fade going: let this one song be the last
     _dropReady(); // and don't start the next one
@@ -1172,6 +1193,7 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    unawaited(cast.stop());
     _wake();
     _playIntent = true;
     if (_loading) return;
@@ -1193,6 +1215,8 @@ class PaattuAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    unawaited(cast.stop());
+    if (_decks.isNotEmpty) _deck.castTrack = null;
     _playIntent = false;
     _generation++;
     _endFade();
@@ -1416,6 +1440,9 @@ class _Way {
 /// virtualizer (android_surround.dart) that carry the sound settings on
 /// Android (the desktop's libmpv gets them as audio filters instead).
 class _Deck {
+  Directory? castFolder;
+  Json? castTrack;
+  ResolvedStream? castMedia;
   _Deck() {
     build(effects: Platform.isAndroid);
   }

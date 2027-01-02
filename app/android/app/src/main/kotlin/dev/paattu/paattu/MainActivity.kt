@@ -92,7 +92,14 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.plugins.add(CassetteBridge())
         }
         device.setMethodCallHandler { call, result ->
-                if (call.method == "cassetteAccess") {
+                if (call.method == "castDisplay") {
+                    try {
+                        startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
+                        result.success(true)
+                    } catch (_: RuntimeException) {
+                        result.success(false)
+                    }
+                } else if (call.method == "cassetteAccess") {
                     result.success(Settings.canDrawOverlays(this))
                 } else if (call.method == "openCassetteAccess") {
                     try {

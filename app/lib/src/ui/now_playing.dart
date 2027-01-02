@@ -19,6 +19,7 @@ import '../settings.dart';
 import '../track.dart';
 import '../util.dart';
 import 'beat.dart';
+import 'cast_panel.dart';
 import 'cover_theme.dart';
 import 'depth_cover.dart';
 import 'glass.dart';
@@ -244,9 +245,11 @@ class NowPlayingPage extends StatelessWidget {
             ),
             Expanded(
               child: Center(
-                child: _ModeSwitch(video: settings.videoMode, onChanged: (video) => settings.videoMode = video),
+                child: FittedBox(fit: BoxFit.scaleDown,
+                  child: _ModeSwitch(video: settings.videoMode, onChanged: (video) => settings.videoMode = video)),
               ),
             ),
+            CastButton(app.player),
             GlassIconButton(
               icon: Icons.more_vert,
               tooltip: 'More',
@@ -821,58 +824,85 @@ class _UpcomingArc extends StatelessWidget {
           final first = player.index + 1;
           final next = [for (var i = first; i < min(queue.length, first + 4); i++) (i, queue[i])];
           if (next.isEmpty) return const SizedBox();
-          return LayoutBuilder(builder: (context, box) {
-            final w = box.maxWidth;
-            final r = max(300.0, w * 0.75);
-            const step = 18 * pi / 180, labelWidth = 104.0, labelHeight = 58.0;
-            final centre = Offset(w / 2, r + 34);
-            return Stack(
-              clipBehavior: Clip.hardEdge,
-              children: [
-                for (var k = 0; k < next.length; k++)
-                  () {
-                    final angle = -pi / 2 + (k - (next.length - 1) / 2) * step;
-                    final at = centre + Offset(cos(angle), sin(angle)) * r;
-                    final (index, song) = next[k];
-                    return Positioned(
-                      left: at.dx - labelWidth / 2,
-                      top: at.dy - labelHeight / 2,
-                      width: labelWidth,
-                      height: labelHeight,
-                      child: Transform.rotate(
-                        angle: angle + pi / 2,
-                        child: Semantics(
-                          button: true,
-                          label: 'Play next: ${trackTitle(song)}',
-                          excludeSemantics: true,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => player.skipToQueueItem(index),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text((k + 1).toString().padLeft(2, '0'),
-                                    style: theme.textTheme.labelSmall?.copyWith(color: scheme.secondary, fontWeight: FontWeight.w700)),
-                                Text(trackTitle(song).toUpperCase(),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6)),
-                                Text(trackSubtitle(song),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant, fontSize: 10)),
-                              ],
+          return LayoutBuilder(
+            builder: (context, box) {
+              // Keep the arch, but give each song its own unrotated tap target.
+              final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+              final slot = max(92.0 * scale, min(148.0, (box.maxWidth - 12) / next.length));
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: SizedBox(
+                  width: max(box.maxWidth - 12, slot * next.length),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var k = 0; k < next.length; k++)
+                        () {
+                          final offset = k - (next.length - 1) / 2;
+                          final (index, song) = next[k];
+                          return SizedBox(
+                            width: slot,
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(5, 12 * offset * offset, 5, 12),
+                              child: Semantics(
+                                key: ValueKey('upcoming-$k'),
+                                button: true,
+                                label: 'Play next: ${trackTitle(song)}, ${trackSubtitle(song)}',
+                                excludeSemantics: true,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => player.skipToQueueItem(index),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: SizedBox(
+                                      width: slot - 10,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            (k + 1).toString().padLeft(2, '0'),
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              color: scheme.secondary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            trackTitle(song).toUpperCase(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
+                                            style: theme.textTheme.labelMedium?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.6,
+                                            ),
+                                          ),
+                                          Text(
+                                            trackSubtitle(song),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
+                                            style: theme.textTheme.labelSmall?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }(),
-              ],
-            );
-          });
+                          );
+                        }(),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
         },
       ),
     );
